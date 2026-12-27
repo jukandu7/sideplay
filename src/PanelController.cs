@@ -1,0 +1,188 @@
+using System;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Windows.Devices.Enumeration;
+using Windows.Media.Devices;
+using Forms = System.Windows.Forms;
+
+namespace Sideplay
+{
+    internal sealed class PanelController : IDisposable
+    {
+        private readonly Window window;
+        private readonly Receiver receiver;
+        private readonly ComboBox phones;
+        private readonly Button action;
+        private readonly Forms.NotifyIcon tray;
+        private readonly Forms.ToolStripMenuItem trayAction;
+        private readonly System.Drawing.Icon icon;
+        private bool scanning;
+        private bool disposed;
+        private bool exiting;
+        private int outputRequest;
+        private string notice;
+
+        private T Get<T>(string name) where T : FrameworkElement => (T)window.FindName(name);
+        private DeviceInformation Phone => phones.SelectedItem as DeviceInformation;
+        private void Post(Action act) => window.Dispatcher.InvokeAsync(() => { if (!disposed) act(); });
+
+        public PanelController(Window window, bool enableTray = true, Receiver playbackReceiver = null)
+        {
+            this.window = window;
+            phones = Get<ComboBox>("Phones");
+            action = Get<Button>("Action");
+            receiver = playbackReceiver ?? new Receiver(Post, id => new Playback(id));
+            receiver.Updated += message => { notice = message; Paint(); };
+            action.Click += (s, e) => Toggle();
+            phones.SelectionChanged += (s, e) => { notice = null; Paint(); };
+            Get<Button>("Refresh").Click += async (s, e) => await Scan();
+            Get<Button>("Pair").Click += (s, e) => Launch("ms-settings:bluetooth");
+            Get<Button>("Sound").Click += (s, e) => Launch("ms-settings:sound");
+            Get<Button>("Calls").Click += (s, e) =>
+                Launch("explorer.exe", @"shell:AppsFolder\Microsoft.YourPhone_8wekyb3d8bbwe!App");
+            Get<CheckBox>("Retry").Checked += (s, e) => receiver.Reconnect = true;
+            Get<CheckBox>("Retry").Unchecked += (s, e) => receiver.Reconnect = false;
+            window.Closing += OnClosing;
+            Application.Current.SessionEnding += OnSessionEnding;
+            window.Loaded += async (s, e) => await Task.WhenAll(UpdateOutput(), Scan());
+            window.Activated += async (s, e) =>
+            {
+                await UpdateOutput();
+                if (!disposed && phones.Items.Count == 0 && window.IsLoaded) await Scan();
+            };
+            MediaDevice.DefaultAudioRenderDeviceChanged += OutputChanged;
+
+            if (!enableTray) return;
+            icon = System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location);
+            var menu = new Forms.ContextMenuStrip();
+            menu.Items.Add("Show Sideplay", null, (s, e) => Post(Restore));
+            trayAction = new Forms.ToolStripMenuItem("Connect", null, (s, e) => Post(Toggle));
+            menu.Items.Add(trayAction);
+            menu.Items.Add(new Forms.ToolStripSeparator());
+            menu.Items.Add("Exit Sideplay", null, (s, e) => Post(Exit));
+            tray = new Forms.NotifyIcon { Icon = icon, Text = "Sideplay", ContextMenuStrip = menu, Visible = true };
+            tray.MouseClick += (s, e) => { if (e.Button == Forms.MouseButtons.Left) Post(Restore); };
+        }
+
+        private void OnClosing(object sender, CancelEventArgs e)
+        {
+            if (exiting) return;
+            e.Cancel = true;
+            window.Hide();
+        }
+
+        private void OnSessionEnding(object sender, SessionEndingCancelEventArgs e) => exiting = true;
+
+        internal void Exit()
+        {
+            exiting = true;
+            window.Close();
+        }
+
+        private void Launch(string target, string arguments = "")
+        {
+            try { Process.Start(new ProcessStartInfo(target, arguments) { UseShellExecute = true }); }
+            catch (Exception ex) { MessageBox.Show(window, ex.Message, "Sideplay"); }
+        }
+
+        public void Restore()
+        {
+            if (disposed) return;
+            window.Show();
+            window.WindowState = WindowState.Normal;
+            window.Activate();
+        }
+
+        private void OutputChanged(object sender, DefaultAudioRenderDeviceChangedEventArgs args)
+            => Post(() => _ = UpdateOutput());
+
+        internal async Task UpdateOutput()
+        {
+            var request = ++outputRequest;
+            string output;
+            try { output = await Bluetooth.Output() ?? "Choose a Windows output"; }
+            catch (Exception) { output = "Check Windows sound settings"; }
+            if (!disposed && request == outputRequest) Get<TextBlock>("Output").Text = output;
+        }
+
+        internal async Task Scan()
+        {
+            if (scanning || receiver.Busy || disposed) return;
+            scanning = true;
+            notice = null;
+            Paint();
+            try
+            {
+                var id = Phone?.Id;
+                var sources = await Bluetooth.Sources();
+                if (disposed) return;
+                phones.ItemsSource = sources;
+                phones.SelectedItem = sources.FirstOrDefault(d => d.Id == id) ?? sources.FirstOrDefault();
+            }
+            catch (Exception ex)
+            {
+                phones.ItemsSource = null;
+                notice = $"Windows couldn’t list phones. Check Bluetooth and refresh. (0x{ex.HResult:X8})";
+            }
+            finally
+            {
+                scanning = false;
+                if (!disposed) Paint();
+            }
+        }
+
+        private void Toggle()
+        {
+            if (receiver.Busy) receiver.Stop();
+            else if (Phone != null && !scanning) receiver.Connect(Phone.Id);
+        }
+
+        private void Paint()
+        {
+            if (disposed) return;
+            bool idle = !receiver.Busy;
+            bool connected = receiver.State == Phase.Connected;
+            bool warning = idle && (Phone == null || notice != null) && !scanning;
+            var state = scanning ? "Searching" : connected ? "Connected" :
+                receiver.State == Phase.Waiting ? "Retrying" : !idle ? "Connecting" :
+                notice != null ? "Disconnected" : Phone == null ? "No phone" : "Ready";
+
+            Get<TextBlock>("Status").Text = state;
+            Get<System.Windows.Shapes.Ellipse>("Light").Fill = warning ? Brushes.SandyBrown :
+                connected ? Brushes.SpringGreen : idle ? (Brush)window.Resources["Mint"] : Brushes.LightSkyBlue;
+            Get<System.Windows.Shapes.Path>("Signal").Opacity = connected ? 1 : .74;
+            Get<TextBlock>("Hint").Text = scanning ? "Looking for paired audio sources…" : notice ??
+                (Phone == null ? "Pair your phone in Windows Bluetooth settings, then refresh." :
+                "Hear your phone and game through the same headphones.");
+            phones.IsEnabled = idle && !scanning && Phone != null;
+            Get<Button>("Refresh").IsEnabled = idle && !scanning;
+            action.Content = idle ? "Connect" : connected ? "Disconnect" : "Cancel";
+            action.IsEnabled = receiver.Busy || (!scanning && Phone != null);
+            action.Background = idle ? (Brush)window.Resources["Mint"] : new SolidColorBrush(Color.FromRgb(52, 62, 83));
+            action.Foreground = idle ? new SolidColorBrush(Color.FromRgb(12, 38, 44)) : Brushes.White;
+            if (tray != null)
+            {
+                tray.Text = "Sideplay · " + state;
+                trayAction.Text = (string)action.Content;
+                trayAction.Enabled = action.IsEnabled;
+            }
+        }
+
+        public void Dispose()
+        {
+            disposed = true;
+            window.Closing -= OnClosing;
+            Application.Current.SessionEnding -= OnSessionEnding;
+            receiver.Stop();
+            MediaDevice.DefaultAudioRenderDeviceChanged -= OutputChanged;
+            tray?.ContextMenuStrip.Dispose();
+            tray?.Dispose();
+            icon?.Dispose();
+        }
+    }
+}
