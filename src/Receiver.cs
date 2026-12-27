@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -16,7 +17,10 @@ namespace Sideplay
         private CancellationTokenSource session;
         private IPlayback current;
         private bool reconnect;
-        private bool reachedPhone;
+        private bool opened;
+        private readonly Stopwatch sinceRelease = new Stopwatch();
+        private static readonly TimeSpan ReopenGap = TimeSpan.FromSeconds(2);
+        private static readonly TimeSpan Confirmation = TimeSpan.FromSeconds(1);
         private string source;
         private int retries;
 
@@ -29,7 +33,7 @@ namespace Sideplay
             set
             {
                 reconnect = value;
-                if (!value && (State == Phase.Waiting || (State == Phase.Connecting && reachedPhone)))
+                if (!value && (State == Phase.Waiting || (State == Phase.Connecting && retries > 0)))
                     Stop();
             }
         }
@@ -47,7 +51,7 @@ namespace Sideplay
             if (Busy) return;
             session = new CancellationTokenSource();
             source = id;
-            reachedPhone = false;
+            opened = false;
             retries = 0;
             _ = Attempt(session.Token);
         }
@@ -55,31 +59,51 @@ namespace Sideplay
         private async Task Attempt(CancellationToken token)
         {
             State = Phase.Connecting;
-            Updated?.Invoke(reachedPhone ? "Reconnecting to your phone…" : "Opening the Bluetooth audio connection…");
             string failure;
+            bool earlyClose = false;
             try
             {
+                // Windows can still be tearing down the A2DP endpoint after Dispose returns.
+                if (retries == 0 && sinceRelease.IsRunning)
+                {
+                    var remaining = ReopenGap - sinceRelease.Elapsed;
+                    if (remaining > TimeSpan.Zero)
+                    {
+                        Updated?.Invoke("Waiting for Bluetooth to finish disconnecting…");
+                        await delay(remaining, token);
+                        if (token.IsCancellationRequested) return;
+                    }
+                }
+                Updated?.Invoke(retries > 0 ? "Reconnecting to your phone…" : "Opening the Bluetooth audio connection…");
                 var device = create(source);
                 current = device;
                 device.Changed += () => post(() => CheckState(device));
                 failure = await device.Start();
                 if (token.IsCancellationRequested) return;
-                if (failure == null && device.Open)
+                if (failure == null)
                 {
-                    reachedPhone = true;
-                    retries = 0;
-                    State = Phase.Connected;
-                    Updated?.Invoke($"Choose {Environment.MachineName} as your phone’s audio output. " +
-                        "On Android, enable Media audio for this PC. On iPhone, use Control Center.");
-                    return;
+                    // OpenAsync can succeed even when the audio link immediately closes.
+                    opened = true;
+                    Updated?.Invoke("Checking the Bluetooth audio connection…");
+                    await delay(Confirmation, token);
+                    if (token.IsCancellationRequested) return;
+                    if (device.Open)
+                    {
+                        retries = 0;
+                        State = Phase.Connected;
+                        Updated?.Invoke($"Choose {Environment.MachineName} as your phone’s audio output. " +
+                            "On Android, enable Media audio for this PC. On iPhone, use Control Center.");
+                        return;
+                    }
+                    earlyClose = true;
+                    failure = "The Bluetooth audio link closed during setup.";
                 }
-                failure = failure ?? "The phone closed the audio connection.";
             }
             catch (Exception ex)
             {
                 failure = $"Check Bluetooth and close other receiver apps. (0x{ex.HResult:X8})";
             }
-            if (!token.IsCancellationRequested) Lost(failure);
+            if (!token.IsCancellationRequested) Lost(failure, earlyClose);
         }
 
         private void CheckState(IPlayback device)
@@ -87,12 +111,15 @@ namespace Sideplay
             if (State != Phase.Connected || current != device) return;
             try { if (device.Open) return; }
             catch (Exception) { /* The Bluetooth stack may have released the device. */ }
-            Lost("The phone disconnected.");
+            Lost("The Bluetooth audio connection dropped.");
         }
 
-        private void Lost(string reason)
+        private void Lost(string reason, bool earlyClose = false)
         {
-            if (!reconnect || !reachedPhone)
+            // Give an unstable manual open one more attempt. Only the opt-in setting
+            // allows ongoing retries or recovery after an established link drops.
+            bool retrySetup = earlyClose && retries == 0;
+            if (!retrySetup && (!reconnect || !opened))
             {
                 Stop(reason);
                 return;
@@ -125,8 +152,10 @@ namespace Sideplay
         {
             var old = current;
             current = null;
-            try { old?.Dispose(); }
+            if (old == null) return;
+            try { old.Dispose(); }
             catch (Exception) { /* Already disconnected by Windows. */ }
+            sinceRelease.Restart();
         }
     }
 }

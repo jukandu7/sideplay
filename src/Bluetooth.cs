@@ -18,7 +18,8 @@ namespace Sideplay
     {
         private readonly AudioPlaybackConnection connection;
         public event Action Changed;
-        public bool Open => connection.State == AudioPlaybackConnectionState.Opened;
+        private bool disposed;
+        public bool Open => !disposed && connection.State == AudioPlaybackConnectionState.Opened;
 
         public Playback(string id)
         {
@@ -32,6 +33,7 @@ namespace Sideplay
         public async Task<string> Start()
         {
             await connection.StartAsync();
+            if (disposed) throw new OperationCanceledException();
             var result = await connection.OpenAsync();
             switch (result.Status)
             {
@@ -50,6 +52,8 @@ namespace Sideplay
 
         public void Dispose()
         {
+            if (disposed) return;
+            disposed = true;
             try { connection.StateChanged -= StateChanged; }
             finally { connection.Dispose(); }
         }

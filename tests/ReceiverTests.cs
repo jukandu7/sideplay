@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -13,11 +14,13 @@ namespace Sideplay
             internal readonly TaskCompletionSource<string> Result = new TaskCompletionSource<string>();
             internal bool Disposed;
             public event Action Changed;
-            public bool Open { get; private set; }
+            private bool open;
+            public int StateReads;
+            public bool Open { get { StateReads++; return open; } }
             public Task<string> Start() => Result.Task;
             public void Dispose() => Disposed = true;
-            internal void Succeed() { Open = true; Result.SetResult(null); }
-            internal void Drop() { Open = false; Changed?.Invoke(); }
+            internal void Succeed() { open = true; Result.SetResult(null); }
+            internal void Drop() { open = false; Changed?.Invoke(); }
         }
 
         private static void Require(bool condition, string label)
@@ -25,11 +28,13 @@ namespace Sideplay
             if (!condition) throw new Exception("Failed: " + label);
         }
 
+        private static Task NoWait(TimeSpan duration, CancellationToken token) => Task.CompletedTask;
+
         public static async Task Run()
         {
             Fake latest = null;
             var timer = new TaskCompletionSource<bool>();
-            var receiver = new Receiver(action => action(), id => latest = new Fake(), (t, token) => timer.Task);
+            var receiver = new Receiver(action => action(), id => latest = new Fake(), (t, token) => t.TotalSeconds >= 3 ? timer.Task : Task.CompletedTask);
             receiver.Reconnect = true;
             receiver.Connect("A");
             var first = latest;
@@ -66,8 +71,85 @@ namespace Sideplay
             latest.Drop();
             Require(!receiver.Busy && latest.Disposed, "no automatic connection by default");
             Console.WriteLine("Simulated Bluetooth state tests passed.");
+            await CheckQuickReconnect();
             await CheckPhonePicker();
             await CheckClosing();
+        }
+
+        private static async Task CheckQuickReconnect()
+        {
+            Fake device = null;
+            var gate = new TaskCompletionSource<bool>();
+            TimeSpan pending = TimeSpan.Zero;
+            int attempts = 0;
+            var receiver = new Receiver(action => action(), id =>
+            {
+                Require(id == "phone", "retry the same device");
+                attempts++;
+                return device = new Fake();
+            }, (duration, token) =>
+            {
+                pending = duration;
+                gate = new TaskCompletionSource<bool>();
+                return gate.Task;
+            });
+
+            receiver.Connect("phone");
+            device.Succeed();
+            await Dispatcher.Yield();
+            Require(receiver.State == Phase.Connecting && pending.TotalSeconds == 1, "confirm before connected");
+            gate.SetResult(true);
+            await Dispatcher.Yield();
+            Require(receiver.State == Phase.Connected, "confirmed link");
+            receiver.Stop();
+            receiver.Connect("phone");
+            Require(attempts == 1 && pending.TotalSeconds > 0 && pending.TotalSeconds <= 2, "wait for teardown");
+            gate.SetResult(true);
+            await Dispatcher.Yield();
+            Require(attempts == 2, "quick reconnect opens exactly once");
+            device.Succeed();
+            await Dispatcher.Yield();
+            device.Drop();
+            gate.SetResult(true);
+            await Dispatcher.Yield();
+            Require(receiver.State == Phase.Waiting && pending.TotalSeconds == 3, "recover a brief open");
+            gate.SetResult(true);
+            await Dispatcher.Yield();
+            device.Succeed();
+            await Dispatcher.Yield();
+            device.Drop();
+            gate.SetResult(true);
+            await Dispatcher.Yield();
+            Require(attempts == 3 && !receiver.Busy, "limit manual setup recovery to one retry");
+
+            receiver.Reconnect = true;
+            receiver.Connect("phone");
+            gate.SetResult(true);
+            await Dispatcher.Yield();
+            foreach (int seconds in new[] { 3, 8, 15, 30, 30 })
+            {
+                // Windows can return success with State already closed.
+                device.Result.SetResult(null);
+                await Dispatcher.Yield();
+                gate.SetResult(true);
+                await Dispatcher.Yield();
+                Require(receiver.State == Phase.Waiting && pending.TotalSeconds == seconds, "unstable open backoff");
+                gate.SetResult(true);
+                await Dispatcher.Yield();
+            }
+            device.Succeed();
+            await Dispatcher.Yield();
+            receiver.Stop();
+            gate.SetResult(true);
+            await Dispatcher.Yield();
+            Require(!receiver.Busy && device.Disposed && device.StateReads == 0, "cancel before state read");
+            int prior = attempts;
+            receiver.Connect("phone");
+            receiver.Stop();
+            gate.SetResult(true);
+            await Dispatcher.Yield();
+            Require(!receiver.Busy && attempts == prior, "cancel during teardown");
+            Console.WriteLine("Quick reconnect, early closure, backoff and cancellation passed.");
         }
 
         private static async Task CheckPhonePicker()
@@ -82,7 +164,7 @@ namespace Sideplay
                 var device = new Fake();
                 device.Succeed();
                 return device;
-            });
+            }, NoWait);
             using (var panel = new PanelController(window, false, receiver))
             {
                 var iphone = new PlaybackSource("ios", "iPhone");
@@ -109,7 +191,7 @@ namespace Sideplay
         private static async Task CheckClosing()
         {
             var device = new Fake();
-            var receiver = new Receiver(action => action(), id => device);
+            var receiver = new Receiver(action => action(), id => device, NoWait);
             var window = Program.LoadWindow();
             window.ShowInTaskbar = false;
             window.ShowActivated = false;
