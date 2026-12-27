@@ -16,7 +16,7 @@ Sideplay plays audio from a paired Android phone or iPhone alongside game audio 
 
 If you press **Connect** right after disconnecting, Sideplay waits up to two seconds for Windows to release the old audio connection. It checks the new link for one second before showing **Connected**. If Windows reports success but the link closes during setup, Sideplay tries once more after three seconds.
 
-**Reconnect if dropped** keeps retrying the same phone if an opened link drops, including during setup. The delays are 3, 8, 15, then 30 seconds between attempts. **Cancel**, **Disconnect**, and exiting stop retries. Sideplay starts disconnected each time.
+**Reconnect if dropped** saves your choice immediately for your Windows account. Sideplay remembers it across restarts and updates. Once you connect, it retries the same phone if the link drops, including during setup. The delays are 3, 8, 15, then 30 seconds between attempts. **Cancel**, **Disconnect**, and exiting stop retries. Sideplay starts disconnected each time.
 
 To switch phones, click **Disconnect**, select the other phone, then click **Connect**.
 

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Microsoft.Win32;
 using Windows.Media.Devices;
 using Forms = System.Windows.Forms;
 
@@ -36,7 +37,7 @@ namespace Sideplay
         private void Post(Action act) => window.Dispatcher.InvokeAsync(() => { if (!disposed) act(); });
 
         public PanelController(Window window, bool enableTray = true, Receiver playbackReceiver = null,
-                               StartupSetting startupSetting = null)
+                               StartupSetting startupSetting = null, string preferencesKey = @"Software\Sideplay")
         {
             this.window = window;
             phones = Get<ComboBox>("Phones");
@@ -56,8 +57,7 @@ namespace Sideplay
                 Launch("ms-settings:bluetooth");
             };
             Get<Button>("Sound").Click += (s, e) => Launch("ms-settings:sound");
-            Get<CheckBox>("Retry").Checked += (s, e) => receiver.Reconnect = true;
-            Get<CheckBox>("Retry").Unchecked += (s, e) => receiver.Reconnect = false;
+            ConfigureReconnect(preferencesKey);
             window.Closing += OnClosing;
             application.SessionEnding += OnSessionEnding;
             window.Loaded += async (s, e) => await Task.WhenAll(UpdateOutput(), Scan());
@@ -79,6 +79,36 @@ namespace Sideplay
             menu.Items.Add("Exit Sideplay", null, (s, e) => Post(Exit));
             tray = new Forms.NotifyIcon { Icon = icon, Text = "Sideplay", ContextMenuStrip = menu, Visible = true };
             tray.MouseClick += (s, e) => { if (e.Button == Forms.MouseButtons.Left) Post(Restore); };
+        }
+
+        private void ConfigureReconnect(string preferencesKey)
+        {
+            const string name = "ReconnectIfDropped";
+            var retry = Get<CheckBox>("Retry");
+            try
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(preferencesKey))
+                    receiver.Reconnect = key?.GetValue(name) is int value && value == 1;
+            }
+            catch (Exception ex)
+            {
+                retry.ToolTip = "Couldn’t read the saved reconnect setting. " + ex.Message;
+            }
+            retry.IsChecked = receiver.Reconnect;
+            retry.Click += (s, e) =>
+            {
+                receiver.Reconnect = retry.IsChecked == true;
+                try
+                {
+                    using (var key = Registry.CurrentUser.CreateSubKey(preferencesKey))
+                        key.SetValue(name, receiver.Reconnect ? 1 : 0, RegistryValueKind.DWord);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(window, "Reconnect changed for this session only. " + ex.Message,
+                        "Sideplay", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            };
         }
 
         private void RefreshStartup()

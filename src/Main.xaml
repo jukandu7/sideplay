@@ -187,7 +187,7 @@
           </Style>
         </DockPanel.Resources>
         <CheckBox Name="Retry" Content="Reconnect if dropped"
-                  ToolTip="Retry this phone while Sideplay is running. Disconnect stops retries."/>
+                  ToolTip="Remember this choice across restarts. Retry after a dropped connection until you disconnect."/>
         <CheckBox Name="StartWithWindows" DockPanel.Dock="Right" Content="Start with Windows"/>
       </DockPanel>
     </StackPanel>

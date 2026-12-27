@@ -21,6 +21,7 @@ namespace Sideplay
                 try
                 {
                     CheckStartup();
+                    CheckReconnectPreference();
                     await ReceiverTests.Run();
                     await Inspect();
                     // Match Program.Main: the tray controller outlives the WPF event loop.
@@ -52,6 +53,42 @@ namespace Sideplay
                 return result;
             }
             catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+        }
+
+        static void CheckReconnectPreference()
+        {
+            string testKey = @"Software\SideplayTest-" + Guid.NewGuid().ToString("N");
+            try
+            {
+                // Three independent launches with the same per-user preference.
+                bool expected = false;
+                foreach (bool? change in new bool?[] { true, false, null })
+                {
+                    var window = Program.LoadWindow();
+                    var receiver = new Receiver(a => a(), id => throw new Exception("Unexpected connection"));
+                    using (var panel = new PanelController(window, false, receiver, preferencesKey: testKey))
+                    {
+                        var retry = (CheckBox)window.FindName("Retry");
+                        if (retry.IsChecked != expected || receiver.Reconnect != expected || receiver.Busy)
+                            throw new Exception("Reconnect was not restored correctly on launch.");
+                        if (change.HasValue)
+                        {
+                            expected = change.Value;
+                            retry.IsChecked = change.Value;
+                            retry.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+                            using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(testKey))
+                            {
+                                if (receiver.Reconnect != change.Value ||
+                                    !Equals(key?.GetValue("ReconnectIfDropped"), change.Value ? 1 : 0))
+                                    throw new Exception("Reconnect was not saved immediately.");
+                            }
+                        }
+                        panel.Exit();
+                    }
+                }
+            }
+            finally { Microsoft.Win32.Registry.CurrentUser.DeleteSubKey(testKey, false); }
+            Console.WriteLine("Reconnect preference persisted on and off across panel restarts.");
         }
 
         static void CheckStartup()
