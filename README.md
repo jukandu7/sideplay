@@ -1,10 +1,20 @@
 # Sideplay
 
-Sideplay plays audio from a paired Android phone or iPhone alongside game audio through your Windows headphones. Your phone needs Bluetooth media audio (A2DP) and no companion app. Sideplay connects to one phone at a time.
+Hear your phone and your game through the same headphones. Sideplay receives Bluetooth media from an Android phone or iPhone and plays it alongside your PC audio. You can connect one phone at a time. No companion app is required.
+
+**[Download Sideplay.exe for Windows x64](https://github.com/jukandu7/sideplay/releases/latest/download/Sideplay.exe)** · [Release notes and checksum](https://github.com/jukandu7/sideplay/releases/latest)
+
+![Sideplay showing the Bluetooth phone and headphone controls](docs/sideplay.png)
+
+## Install and launch
+
+1. Use a Windows 10 (build 19041 or later) or Windows 11 x64 PC with Bluetooth and .NET Framework 4.8. Your phone must support Bluetooth media audio (A2DP).
+2. Download `Sideplay.exe` from the [latest release](https://github.com/jukandu7/sideplay/releases/latest), save it in a folder you plan to keep, and double-click it. No installer is required.
+3. The executable is unsigned. To check your download, run `Get-FileHash .\Sideplay.exe -Algorithm SHA256` in PowerShell from the download folder and compare it with the SHA-256 value on the release page.
 
 ## First use
 
-1. Connect the headphones to the PC. Start `bin\Sideplay.exe` and check **Windows output**. Click the output name to open Windows sound settings if you want to change it. Use the same output in your game.
+1. Connect your headphones to your PC and check **Windows output** in Sideplay. Click the output name to open Windows sound settings if you want to change it. Use the same output in your game.
 2. Click **Pair a device** and pair your phone in Windows Bluetooth settings. Return to Sideplay and select the phone by its Bluetooth name. If it’s missing, click refresh. Close any other Bluetooth receiver app using the phone.
 3. Press **Connect** and play a video at low volume. If the sound stays on your phone, choose the PC as the playback device.
    - **Android** — Open **Settings → Connected devices → Bluetooth**, tap the gear next to the PC and enable **Media audio** if shown. Select the PC in the media output menu. Names vary by manufacturer.
@@ -16,7 +26,7 @@ Sideplay plays audio from a paired Android phone or iPhone alongside game audio 
 
 If you press **Connect** right after disconnecting, Sideplay waits up to two seconds for Windows to release the old audio connection. It checks the new link for one second before showing **Connected**. If Windows reports success but the link closes during setup, Sideplay tries once more after three seconds.
 
-**Reconnect if dropped** saves your choice immediately for your Windows account. Sideplay remembers it across restarts and updates. Once you connect, it retries the same phone if the link drops, including during setup. The delays are 3, 8, 15, then 30 seconds between attempts. **Cancel**, **Disconnect**, and exiting stop retries. Sideplay starts disconnected each time.
+**Reconnect if dropped** saves your choice immediately for your Windows account. Sideplay remembers it across restarts and updates. Once you connect, it retries the same phone if the link drops, including during setup. Sideplay waits 3, 8, then 15 seconds between attempts. After that, it waits 30 seconds between attempts with no overall timeout. Reconnecting, unchecking the box, pressing **Cancel** or **Disconnect**, or exiting Sideplay stops retries. Sideplay starts disconnected each time.
 
 To switch phones, click **Disconnect**, select the other phone, then click **Connect**.
 
