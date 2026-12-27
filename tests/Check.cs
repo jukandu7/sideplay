@@ -83,9 +83,30 @@ namespace Sideplay
             if (loud.Push(0) || loud.Height(mid) != new WaveHistory().Height(mid))
                 throw new Exception("Wave did not settle after one pass.");
             for (int i = 0; i <= mid; i++) loud.Push(1);
-            if (loud.Draw().Bounds.Height > 30.01)
-                throw new Exception("Wave exceeds the compact height limit.");
-            Console.WriteLine("Phone isolation, peak motion, loudness and silence passed.");
+            // A constant signal used to become one motionless oval.
+            for (int frame = 0; frame < 180; frame++)
+            {
+                loud.Push(1);
+                double time = frame / 60.0;
+                int crests = 0;
+                double movement = 0;
+                for (int i = 1; i < WaveHistory.Count - 1; i++)
+                {
+                    double h = loud.Height(i, time);
+                    if (h > 5 && h > loud.Height(i - 1, time) && h >= loud.Height(i + 1, time))
+                        crests++;
+                    movement += Math.Abs(h - loud.Height(i, time + .2));
+                }
+                if (crests < 3 || movement < 20)
+                    throw new Exception("Steady audio should keep distinct moving peaks.");
+                if (loud.Draw(time).Bounds.Height > 30.01)
+                    throw new Exception("Wave exceeds the compact height limit.");
+            }
+            if (quiet.Draw(0).Bounds != quiet.Draw(1).Bounds)
+                throw new Exception("An isolated beat should not depend on the ripple phase.");
+            if (new WaveHistory().Height(mid, 1) != new WaveHistory().Height(mid, 2))
+                throw new Exception("Silence should stay still.");
+            Console.WriteLine("Phone isolation, beat response, steady-volume ripples and silence passed.");
         }
 
         static void CheckReconnectPreference()

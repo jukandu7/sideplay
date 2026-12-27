@@ -24,7 +24,7 @@ If you hear no sound, check the phone’s playback destination, Windows volume m
 
 ## Phone audio wave
 
-The center bars respond to the latest phone audio level. Smaller ripples move outward toward both icons. Sideplay reads the Windows peak meter for the connected phone’s Bluetooth media input. The meter provides levels only. Sideplay does not record audio or monitor your PC’s mixed output.
+New beats light up the center immediately and spread outward. During steady audio, an animated ripple travels toward the headphones. The phone’s volume peaks control the height of the bars. Sideplay reads the Windows peak meter for the connected phone’s Bluetooth media input. The meter provides levels only. Sideplay does not record audio or monitor your PC’s mixed output.
 
 The wave settles to a quiet line when the phone is silent. Metering pauses while the window is minimized or hidden in the tray. If Windows does not expose a matching meter, the original graphic stays in place and playback continues.
 

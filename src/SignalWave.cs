@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Media;
@@ -30,19 +31,34 @@ namespace Sideplay
             return true;
         }
 
-        internal double Height(int i)
+        internal double Height(int i, double seconds = 0)
         {
             int age = Math.Abs(i - Middle);
             double pulse = samples[age] * .72;
             if (age > 0) pulse += samples[age - 1] * .14;
             if (age < Middle) pulse += samples[age + 1] * .14;
 
-            // A small live component makes the whole shape respond on the first frame.
-            double taper = Math.Cos(Math.PI * age / Count);
-            return .5 + taper * (.5 + 14 * (pulse * .80 + samples[0] * .20));
+            double level = pulse * .80 + samples[0] * .20;
+            double edge = Math.Min(1, (Middle + .5 - age) / 6.5);
+            double taper = edge * edge * (3 - 2 * edge) * (1 - .24 * age / Middle);
+
+            // Shape only the sustained part. A new beat still peaks on its first frame.
+            double neighbor = samples[age == 0 ? 1 : age - 1];
+            double sustained = Math.Min(level, Math.Min(samples[age], neighbor));
+            if (sustained > 0)
+            {
+                // Vary crest spacing and height as the ripple travels toward the headphones.
+                double x = i - Middle;
+                double phase = 1.17 * x - 8.4 * seconds + .72 * Math.Sin(.55 * x + 3.6 * seconds);
+                double crest = .5 + .5 * Math.Cos(phase);
+                double accent = .83 + .17 * Math.Cos(.68 * x + 4.2 * seconds);
+                double ripple = .12 + .88 * crest * Math.Sqrt(crest) * accent;
+                level -= sustained * (1 - ripple);
+            }
+            return .5 + taper * (.5 + 14 * level);
         }
 
-        internal Geometry Draw()
+        internal Geometry Draw(double seconds = 0)
         {
             var geometry = new StreamGeometry();
             using (var context = geometry.Open())
@@ -50,7 +66,7 @@ namespace Sideplay
                 for (int i = 0; i < Count; i++)
                 {
                     double x = 114 + 7 * (i - Middle);
-                    double half = Height(i);
+                    double half = Height(i, seconds);
                     context.BeginFigure(new Point(x, 32 - half), false, false);
                     context.LineTo(new Point(x, 32 + half), true, false);
                 }
@@ -68,6 +84,7 @@ namespace Sideplay
         private readonly Path signal;
         private readonly Geometry idle;
         private readonly DispatcherTimer timer = new DispatcherTimer(DispatcherPriority.Render);
+        private readonly Stopwatch clock = Stopwatch.StartNew();
         private PhoneMeter meter;
         private WaveHistory history;
         private string sourceId;
@@ -109,7 +126,7 @@ namespace Sideplay
             catch (Exception ex)
             {
                 // An endpoint can disappear while Windows is opening or closing it.
-                System.Diagnostics.Debug.WriteLine("Phone meter unavailable: " + ex.Message);
+                Debug.WriteLine("Phone meter unavailable: " + ex.Message);
             }
             if (request != revision)
             {
@@ -136,7 +153,7 @@ namespace Sideplay
             }
             try
             {
-                if (history.Push(meter.Read())) signal.Data = history.Draw();
+                if (history.Push(meter.Read())) signal.Data = history.Draw(clock.Elapsed.TotalSeconds);
             }
             catch (COMException)
             {
