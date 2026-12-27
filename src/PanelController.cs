@@ -13,6 +13,8 @@ namespace Sideplay
 {
     internal sealed class PanelController : IDisposable
     {
+        // Application.Current is cleared before Program.Main disposes this controller.
+        private readonly Application application = Application.Current;
         private readonly Window window;
         private readonly Receiver receiver;
         private readonly ComboBox phones;
@@ -50,7 +52,7 @@ namespace Sideplay
             Get<CheckBox>("Retry").Checked += (s, e) => receiver.Reconnect = true;
             Get<CheckBox>("Retry").Unchecked += (s, e) => receiver.Reconnect = false;
             window.Closing += OnClosing;
-            Application.Current.SessionEnding += OnSessionEnding;
+            application.SessionEnding += OnSessionEnding;
             window.Loaded += async (s, e) => await Task.WhenAll(UpdateOutput(), Scan());
             window.Activated += async (s, e) =>
             {
@@ -183,9 +185,10 @@ namespace Sideplay
 
         public void Dispose()
         {
+            if (disposed) return;
             disposed = true;
             window.Closing -= OnClosing;
-            Application.Current.SessionEnding -= OnSessionEnding;
+            application.SessionEnding -= OnSessionEnding;
             receiver.Stop();
             MediaDevice.DefaultAudioRenderDeviceChanged -= OutputChanged;
             tray?.ContextMenuStrip.Dispose();

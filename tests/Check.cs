@@ -15,17 +15,42 @@ namespace Sideplay
         static int Main()
         {
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            PanelController trayPanel = null;
             app.Startup += async (s, e) =>
             {
                 try
                 {
                     await ReceiverTests.Run();
                     await Inspect();
-                    app.Shutdown(0);
+                    // Match Program.Main: the tray controller outlives the WPF event loop.
+                    var window = Program.LoadWindow();
+                    window.ShowActivated = false;
+                    window.ShowInTaskbar = false;
+                    window.Opacity = 0;
+                    app.MainWindow = window;
+                    app.ShutdownMode = ShutdownMode.OnMainWindowClose;
+                    trayPanel = new PanelController(window);
+                    bool closed = false;
+                    window.Closed += (sender, args) => closed = true;
+                    window.Show();
+                    await Dispatcher.Yield(DispatcherPriority.Background);
+                    window.Close();
+                    if (window.IsVisible || closed)
+                        throw new Exception("X should hide the window without closing it.");
+                    trayPanel.Exit();
+                    if (!closed)
+                        throw new Exception("Exit Sideplay did not close the hidden window.");
                 }
                 catch (Exception ex) { Console.Error.WriteLine(ex); app.Shutdown(1); }
             };
-            return app.Run();
+            int result = app.Run();
+            try
+            {
+                trayPanel?.Dispose();
+                if (result == 0) Console.WriteLine("Tray exit and cleanup after WPF shutdown passed.");
+                return result;
+            }
+            catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
         }
 
         static async Task Inspect()
