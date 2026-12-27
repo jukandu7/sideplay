@@ -69,8 +69,8 @@ namespace Sideplay
                     reachedPhone = true;
                     retries = 0;
                     State = Phase.Connected;
-                    Updated?.Invoke("Play media on your phone. If it’s silent, select " +
-                        Environment.MachineName + " in Control Center’s playback menu.");
+                    Updated?.Invoke($"Choose {Environment.MachineName} as your phone’s audio output. " +
+                        "On Android, enable Media audio for this PC. On iPhone, use Control Center.");
                     return;
                 }
                 failure = failure ?? "The phone closed the audio connection.";

@@ -55,13 +55,24 @@ namespace Sideplay
         }
     }
 
+    internal sealed class PlaybackSource
+    {
+        public string Id { get; }
+        public string Name { get; }
+
+        public PlaybackSource(string id, string name)
+        {
+            Id = id;
+            Name = name;
+        }
+    }
+
     internal static class Bluetooth
     {
-        public static async Task<DeviceInformation[]> Sources()
+        public static async Task<PlaybackSource[]> Sources()
         {
             var devices = await DeviceInformation.FindAllAsync(AudioPlaybackConnection.GetDeviceSelector());
-            return devices.OrderByDescending(d => d.Name.IndexOf("iPhone", StringComparison.OrdinalIgnoreCase) >= 0)
-                          .ThenBy(d => d.Name).ToArray();
+            return devices.Select(d => new PlaybackSource(d.Id, d.Name)).ToArray();
         }
 
         public static async Task<string> Output()

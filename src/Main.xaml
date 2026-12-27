@@ -180,16 +180,6 @@
       <CheckBox Name="Retry" HorizontalAlignment="Left" Margin="0,5,0,1" Foreground="#D8DEED" Cursor="Hand" FontSize="13"
                 VerticalContentAlignment="Center" Content="Reconnect if dropped"
                 ToolTip="Retry this phone while Sideplay is running. Disconnect stops retries."/>
-      <Border Background="#292F3F" Height="1" Margin="0,15,0,14"/>
-      <DockPanel>
-        <Button Name="Calls" Content="Open Phone Link  ↗" DockPanel.Dock="Right" Margin="0,0,-8,0"/>
-        <StackPanel Orientation="Horizontal">
-          <TextBlock Style="{StaticResource Glyph}" Text="&#xE717;" Foreground="#BBAAFF" Margin="0,0,8,0"/>
-          <TextBlock FontWeight="SemiBold" Text="iPhone calls" VerticalAlignment="Center"/>
-        </StackPanel>
-      </DockPanel>
-      <TextBlock TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="13" LineHeight="19"
-                 Text="Answer in Phone Link with a wired or USB headset. Phone Link can’t forward iPhone calls to Bluetooth headphones."/>
     </StackPanel>
   </ScrollViewer>
 </Window>

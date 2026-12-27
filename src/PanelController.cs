@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using Windows.Devices.Enumeration;
 using Windows.Media.Devices;
 using Forms = System.Windows.Forms;
 
@@ -22,13 +21,14 @@ namespace Sideplay
         private readonly Forms.ToolStripMenuItem trayAction;
         private readonly System.Drawing.Icon icon;
         private bool scanning;
+        private bool refreshAfterPairing;
         private bool disposed;
         private bool exiting;
         private int outputRequest;
         private string notice;
 
         private T Get<T>(string name) where T : FrameworkElement => (T)window.FindName(name);
-        private DeviceInformation Phone => phones.SelectedItem as DeviceInformation;
+        private PlaybackSource Phone => phones.SelectedItem as PlaybackSource;
         private void Post(Action act) => window.Dispatcher.InvokeAsync(() => { if (!disposed) act(); });
 
         public PanelController(Window window, bool enableTray = true, Receiver playbackReceiver = null)
@@ -41,10 +41,12 @@ namespace Sideplay
             action.Click += (s, e) => Toggle();
             phones.SelectionChanged += (s, e) => { notice = null; Paint(); };
             Get<Button>("Refresh").Click += async (s, e) => await Scan();
-            Get<Button>("Pair").Click += (s, e) => Launch("ms-settings:bluetooth");
+            Get<Button>("Pair").Click += (s, e) =>
+            {
+                refreshAfterPairing = true;
+                Launch("ms-settings:bluetooth");
+            };
             Get<Button>("Sound").Click += (s, e) => Launch("ms-settings:sound");
-            Get<Button>("Calls").Click += (s, e) =>
-                Launch("explorer.exe", @"shell:AppsFolder\Microsoft.YourPhone_8wekyb3d8bbwe!App");
             Get<CheckBox>("Retry").Checked += (s, e) => receiver.Reconnect = true;
             Get<CheckBox>("Retry").Unchecked += (s, e) => receiver.Reconnect = false;
             window.Closing += OnClosing;
@@ -53,7 +55,7 @@ namespace Sideplay
             window.Activated += async (s, e) =>
             {
                 await UpdateOutput();
-                if (!disposed && phones.Items.Count == 0 && window.IsLoaded) await Scan();
+                if (window.IsLoaded && (refreshAfterPairing || phones.Items.Count == 0)) await Scan();
             };
             MediaDevice.DefaultAudioRenderDeviceChanged += OutputChanged;
 
@@ -84,9 +86,9 @@ namespace Sideplay
             window.Close();
         }
 
-        private void Launch(string target, string arguments = "")
+        private void Launch(string target)
         {
-            try { Process.Start(new ProcessStartInfo(target, arguments) { UseShellExecute = true }); }
+            try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); }
             catch (Exception ex) { MessageBox.Show(window, ex.Message, "Sideplay"); }
         }
 
@@ -110,19 +112,25 @@ namespace Sideplay
             if (!disposed && request == outputRequest) Get<TextBlock>("Output").Text = output;
         }
 
+        internal void ShowSources(PlaybackSource[] sources)
+        {
+            var id = Phone?.Id;
+            var sorted = sources.OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+            phones.ItemsSource = sorted;
+            phones.SelectedItem = sorted.FirstOrDefault(d => d.Id == id) ?? sorted.FirstOrDefault();
+        }
+
         internal async Task Scan()
         {
             if (scanning || receiver.Busy || disposed) return;
+            refreshAfterPairing = false;
             scanning = true;
             notice = null;
             Paint();
             try
             {
-                var id = Phone?.Id;
                 var sources = await Bluetooth.Sources();
-                if (disposed) return;
-                phones.ItemsSource = sources;
-                phones.SelectedItem = sources.FirstOrDefault(d => d.Id == id) ?? sources.FirstOrDefault();
+                if (!disposed) ShowSources(sources);
             }
             catch (Exception ex)
             {
@@ -157,7 +165,7 @@ namespace Sideplay
                 connected ? Brushes.SpringGreen : idle ? (Brush)window.Resources["Mint"] : Brushes.LightSkyBlue;
             Get<System.Windows.Shapes.Path>("Signal").Opacity = connected ? 1 : .74;
             Get<TextBlock>("Hint").Text = scanning ? "Looking for paired audio sources…" : notice ??
-                (Phone == null ? "Pair your phone in Windows Bluetooth settings, then refresh." :
+                (Phone == null ? "Pair your Android phone or iPhone in Windows Bluetooth settings, then refresh." :
                 "Hear your phone and game through the same headphones.");
             phones.IsEnabled = idle && !scanning && Phone != null;
             Get<Button>("Refresh").IsEnabled = idle && !scanning;

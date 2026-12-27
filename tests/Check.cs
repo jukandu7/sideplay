@@ -37,7 +37,7 @@ namespace Sideplay
                 await panel.UpdateOutput();
                 var phones = (ComboBox)window.FindName("Phones");
                 Console.WriteLine($"Playback sources: {phones.Items.Count}");
-                Console.WriteLine("Selected: " + (phones.SelectedItem as Windows.Devices.Enumeration.DeviceInformation)?.Name);
+                Console.WriteLine("Selected: " + (phones.SelectedItem as PlaybackSource)?.Name);
                 Console.WriteLine("Windows output: " + ((TextBlock)window.FindName("Output")).Text);
                 Console.WriteLine("Status: " + ((TextBlock)window.FindName("Status")).Text);
                 if (((Button)window.FindName("Action")).IsEnabled != (phones.Items.Count > 0))

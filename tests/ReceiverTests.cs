@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Threading;
 
 namespace Sideplay
@@ -65,7 +66,44 @@ namespace Sideplay
             latest.Drop();
             Require(!receiver.Busy && latest.Disposed, "no automatic connection by default");
             Console.WriteLine("Simulated Bluetooth state tests passed.");
+            await CheckPhonePicker();
             await CheckClosing();
+        }
+
+        private static async Task CheckPhonePicker()
+        {
+            var window = Program.LoadWindow();
+            var phones = (ComboBox)window.FindName("Phones");
+            var action = (Button)window.FindName("Action");
+            string opened = null;
+            var receiver = new Receiver(post => post(), id =>
+            {
+                opened = id;
+                var device = new Fake();
+                device.Succeed();
+                return device;
+            });
+            using (var panel = new PanelController(window, false, receiver))
+            {
+                var iphone = new PlaybackSource("ios", "iPhone");
+                var galaxy = new PlaybackSource("android-a", "Galaxy");
+                var pixel = new PlaybackSource("android-b", "Pixel");
+                panel.ShowSources(new[] { iphone, pixel, galaxy });
+                Require(phones.Items.Count == 3 && phones.SelectedItem == galaxy, "alphabetical phone list");
+                phones.SelectedItem = pixel;
+                panel.ShowSources(new[] { iphone, new PlaybackSource(pixel.Id, "My phone"), galaxy });
+                Require(((PlaybackSource)phones.SelectedItem).Id == pixel.Id, "keep selected Android ID on refresh");
+                action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Dispatcher.Yield();
+                Require(opened == pixel.Id && receiver.State == Phase.Connected, "open selected Android source");
+                receiver.Stop();
+                phones.SelectedItem = iphone;
+                action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Dispatcher.Yield();
+                Require(opened == iphone.Id && receiver.State == Phase.Connected, "switch to iPhone");
+                panel.Exit();
+            }
+            Console.WriteLine("Simulated Android and iPhone selection, refresh and switching passed.");
         }
 
         private static async Task CheckClosing()
