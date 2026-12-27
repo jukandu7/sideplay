@@ -66,20 +66,25 @@ namespace Sideplay
                 PhoneMeter.MatchEndpoint(null, null, input) != null)
                 throw new Exception("The phone meter must match only the selected media source.");
 
+            const int mid = WaveHistory.Count / 2;
             var quiet = new WaveHistory();
             var loud = new WaveHistory();
             if (quiet.Push(0)) throw new Exception("Silence should not redraw the wave.");
             quiet.Push(.01f);
             loud.Push(.6f);
-            for (int i = 0; i < 16; i++) { quiet.Push(0); loud.Push(0); }
-            if (loud.Height(16) <= quiet.Height(16) || loud.Height(16) <= loud.Height(15))
-                throw new Exception("The peak should travel to the center and scale with volume.");
-            if (loud.Draw().Bounds.Height > 64) throw new Exception("Wave exceeds its viewport.");
+            double onset = loud.Height(mid);
+            if (onset <= quiet.Height(mid) || onset <= loud.Height(mid - 1))
+                throw new Exception("The center should respond to volume on the first reading.");
             loud.Push(0);
-            if (loud.Height(17) <= loud.Height(16)) throw new Exception("Peak did not move right.");
-            for (int i = 0; i < WaveHistory.Count; i++) loud.Push(0);
-            if (loud.Push(0) || loud.Height(16) != new WaveHistory().Height(16))
-                throw new Exception("Wave did not return to silence.");
+            if (loud.Height(mid) >= onset || loud.Height(mid + 1) <= loud.Height(mid) ||
+                loud.Height(mid - 1) != loud.Height(mid + 1))
+                throw new Exception("A peak should spread outward in both directions.");
+            for (int i = 0; i < mid; i++) loud.Push(0);
+            if (loud.Push(0) || loud.Height(mid) != new WaveHistory().Height(mid))
+                throw new Exception("Wave did not settle after one pass.");
+            for (int i = 0; i <= mid; i++) loud.Push(1);
+            if (loud.Draw().Bounds.Height > 30.01)
+                throw new Exception("Wave exceeds the compact height limit.");
             Console.WriteLine("Phone isolation, peak motion, loudness and silence passed.");
         }
 
