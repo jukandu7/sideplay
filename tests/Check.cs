@@ -20,6 +20,7 @@ namespace Sideplay
             {
                 try
                 {
+                    CheckWave();
                     CheckStartup();
                     CheckReconnectPreference();
                     await ReceiverTests.Run();
@@ -53,6 +54,33 @@ namespace Sideplay
                 return result;
             }
             catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+        }
+
+        static void CheckWave()
+        {
+            const string source = @"BTHENUM\MediaSource";
+            const string input = @"SWD\MMDEVAPI\endpoint";
+            if (PhoneMeter.MatchEndpoint(source, @"bthenum\mediasource", input) != "endpoint" ||
+                PhoneMeter.MatchEndpoint(source, @"BTHHFENUM\Calls", input) != null ||
+                PhoneMeter.MatchEndpoint(source, @"BTHENUM\AnotherPhone", input) != null ||
+                PhoneMeter.MatchEndpoint(null, null, input) != null)
+                throw new Exception("The phone meter must match only the selected media source.");
+
+            var quiet = new WaveHistory();
+            var loud = new WaveHistory();
+            if (quiet.Push(0)) throw new Exception("Silence should not redraw the wave.");
+            quiet.Push(.01f);
+            loud.Push(.6f);
+            for (int i = 0; i < 16; i++) { quiet.Push(0); loud.Push(0); }
+            if (loud.Height(16) <= quiet.Height(16) || loud.Height(16) <= loud.Height(15))
+                throw new Exception("The peak should travel to the center and scale with volume.");
+            if (loud.Draw().Bounds.Height > 64) throw new Exception("Wave exceeds its viewport.");
+            loud.Push(0);
+            if (loud.Height(17) <= loud.Height(16)) throw new Exception("Peak did not move right.");
+            for (int i = 0; i < WaveHistory.Count; i++) loud.Push(0);
+            if (loud.Push(0) || loud.Height(16) != new WaveHistory().Height(16))
+                throw new Exception("Wave did not return to silence.");
+            Console.WriteLine("Phone isolation, peak motion, loudness and silence passed.");
         }
 
         static void CheckReconnectPreference()

@@ -18,6 +18,7 @@ namespace Sideplay
         private readonly Application application = Application.Current;
         private readonly Window window;
         private readonly Receiver receiver;
+        private readonly SignalWave wave;
         private readonly StartupSetting startup;
         private readonly CheckBox startWithWindows;
         private readonly ComboBox phones;
@@ -42,6 +43,7 @@ namespace Sideplay
             this.window = window;
             phones = Get<ComboBox>("Phones");
             action = Get<Button>("Action");
+            wave = new SignalWave(window, Get<System.Windows.Shapes.Path>("Signal"));
             startup = startupSetting ?? new StartupSetting();
             startWithWindows = Get<CheckBox>("StartWithWindows");
             RefreshStartup();
@@ -233,6 +235,7 @@ namespace Sideplay
             Get<System.Windows.Shapes.Ellipse>("Light").Fill = warning ? Brushes.SandyBrown :
                 connected ? Brushes.SpringGreen : idle ? (Brush)window.Resources["Mint"] : Brushes.LightSkyBlue;
             Get<System.Windows.Shapes.Path>("Signal").Opacity = connected ? 1 : .74;
+            wave.SetSource(connected ? Phone?.Id : null);
             Get<TextBlock>("Hint").Text = scanning ? "Looking for paired audio sources…" : notice ??
                 (Phone == null ? "Pair your Android phone or iPhone in Windows Bluetooth settings, then refresh." :
                 "Hear your phone and game through the same headphones.");
@@ -256,6 +259,7 @@ namespace Sideplay
             disposed = true;
             window.Closing -= OnClosing;
             application.SessionEnding -= OnSessionEnding;
+            wave.Dispose();
             receiver.Stop();
             MediaDevice.DefaultAudioRenderDeviceChanged -= OutputChanged;
             tray?.ContextMenuStrip.Dispose();

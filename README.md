@@ -22,6 +22,12 @@ To switch phones, click **Disconnect**, select the other phone, then click **Con
 
 If you hear no sound, check the phone’s playback destination, Windows volume mixer and the output named in Sideplay. Bluetooth can add delay, especially with a second wireless hop to headphones. If the phone takes over your headphones, reconnect them to the PC and select the PC as the phone’s media output.
 
+## Phone audio wave
+
+The bars between the phone and headphones show recent volume peaks moving from left to right. Sideplay reads the Windows peak meter for the connected phone’s Bluetooth media input. The meter provides levels only. Sideplay does not record audio or monitor your PC’s mixed output.
+
+The wave settles to a quiet line when the phone is silent. Metering pauses while the window is minimized or hidden in the tray. If Windows does not expose a matching meter, the original graphic stays in place and playback continues.
+
 ## Bluetooth playback resources
 
 - [Microsoft Bluetooth audio playback API](https://learn.microsoft.com/en-us/windows/apps/develop/media-playback/enable-remote-audio-playback)
