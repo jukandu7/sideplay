@@ -8,7 +8,7 @@ using System.Windows.Markup;
 
 [assembly: AssemblyTitle("Sideplay")]
 [assembly: AssemblyDescription("Bluetooth audio receiver")]
-[assembly: AssemblyVersion("1.0.6.0")]
+[assembly: AssemblyVersion("1.0.7.0")]
 
 namespace Sideplay
 {
@@ -33,12 +33,17 @@ namespace Sideplay
         }
 
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
+            bool startInTray = Array.Exists(args, arg => arg == StartupSetting.TrayArgument);
             using (var show = new EventWaitHandle(false, EventResetMode.AutoReset,
                         @"Local\Sideplay.Show.209C7FF8", out bool first))
             {
-                if (!first) { show.Set(); return; }
+                if (!first)
+                {
+                    if (!startInTray) show.Set();
+                    return;
+                }
                 try
                 {
                     var app = new Application();
@@ -47,7 +52,16 @@ namespace Sideplay
                     {
                         var registration = ThreadPool.RegisterWaitForSingleObject(show,
                             (state, timeout) => window.Dispatcher.InvokeAsync(panel.Restore), null, -1, false);
-                        try { app.Run(window); }
+                        try
+                        {
+                            if (startInTray)
+                            {
+                                app.MainWindow = window;
+                                app.Startup += async (s, e) => await panel.Scan();
+                                app.Run();
+                            }
+                            else app.Run(window);
+                        }
                         finally { registration.Unregister(null); }
                     }
                 }

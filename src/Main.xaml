@@ -177,9 +177,19 @@
       </Button>
       <Button Name="Action" IsDefault="True" IsEnabled="False" Margin="0,22,0,9" Height="48"
               Background="{StaticResource Mint}" Foreground="#0C262C" FontSize="16" Content="Connect"/>
-      <CheckBox Name="Retry" HorizontalAlignment="Left" Margin="0,5,0,1" Foreground="#D8DEED" Cursor="Hand" FontSize="13"
-                VerticalContentAlignment="Center" Content="Reconnect if dropped"
-                ToolTip="Retry this phone while Sideplay is running. Disconnect stops retries."/>
+      <DockPanel Margin="0,5,0,1" LastChildFill="False">
+        <DockPanel.Resources>
+          <Style TargetType="CheckBox">
+            <Setter Property="Foreground" Value="#D8DEED"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+          </Style>
+        </DockPanel.Resources>
+        <CheckBox Name="Retry" Content="Reconnect if dropped"
+                  ToolTip="Retry this phone while Sideplay is running. Disconnect stops retries."/>
+        <CheckBox Name="StartWithWindows" DockPanel.Dock="Right" Content="Start with Windows"/>
+      </DockPanel>
     </StackPanel>
   </ScrollViewer>
 </Window>

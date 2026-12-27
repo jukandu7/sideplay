@@ -17,6 +17,8 @@ namespace Sideplay
         private readonly Application application = Application.Current;
         private readonly Window window;
         private readonly Receiver receiver;
+        private readonly StartupSetting startup;
+        private readonly CheckBox startWithWindows;
         private readonly ComboBox phones;
         private readonly Button action;
         private readonly Forms.NotifyIcon tray;
@@ -33,11 +35,16 @@ namespace Sideplay
         private PlaybackSource Phone => phones.SelectedItem as PlaybackSource;
         private void Post(Action act) => window.Dispatcher.InvokeAsync(() => { if (!disposed) act(); });
 
-        public PanelController(Window window, bool enableTray = true, Receiver playbackReceiver = null)
+        public PanelController(Window window, bool enableTray = true, Receiver playbackReceiver = null,
+                               StartupSetting startupSetting = null)
         {
             this.window = window;
             phones = Get<ComboBox>("Phones");
             action = Get<Button>("Action");
+            startup = startupSetting ?? new StartupSetting();
+            startWithWindows = Get<CheckBox>("StartWithWindows");
+            RefreshStartup();
+            startWithWindows.Click += ChangeStartup;
             receiver = playbackReceiver ?? new Receiver(Post, id => new Playback(id));
             receiver.Updated += message => { notice = message; Paint(); };
             action.Click += (s, e) => Toggle();
@@ -56,6 +63,7 @@ namespace Sideplay
             window.Loaded += async (s, e) => await Task.WhenAll(UpdateOutput(), Scan());
             window.Activated += async (s, e) =>
             {
+                RefreshStartup();
                 await UpdateOutput();
                 if (window.IsLoaded && (refreshAfterPairing || phones.Items.Count == 0)) await Scan();
             };
@@ -71,6 +79,35 @@ namespace Sideplay
             menu.Items.Add("Exit Sideplay", null, (s, e) => Post(Exit));
             tray = new Forms.NotifyIcon { Icon = icon, Text = "Sideplay", ContextMenuStrip = menu, Visible = true };
             tray.MouseClick += (s, e) => { if (e.Button == Forms.MouseButtons.Left) Post(Restore); };
+        }
+
+        private void RefreshStartup()
+        {
+            try
+            {
+                startWithWindows.IsChecked = startup.Enabled;
+                startWithWindows.IsEnabled = true;
+                startWithWindows.ClearValue(ToolTipService.ShowOnDisabledProperty);
+                startWithWindows.ToolTip = "Start Sideplay in the system tray when you sign in. Your phone stays disconnected.";
+            }
+            catch (Exception ex)
+            {
+                startWithWindows.IsEnabled = false;
+                startWithWindows.IsChecked = null;
+                ToolTipService.SetShowOnDisabled(startWithWindows, true);
+                startWithWindows.ToolTip = "Couldn’t read your Windows startup setting. " + ex.Message;
+            }
+        }
+
+        private void ChangeStartup(object sender, RoutedEventArgs e)
+        {
+            try { startup.Enabled = startWithWindows.IsChecked == true; }
+            catch (Exception ex)
+            {
+                MessageBox.Show(window, "Couldn’t change your Windows startup setting. " + ex.Message,
+                    "Sideplay", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            RefreshStartup();
         }
 
         private void OnClosing(object sender, CancelEventArgs e)

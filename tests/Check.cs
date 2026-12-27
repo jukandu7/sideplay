@@ -20,6 +20,7 @@ namespace Sideplay
             {
                 try
                 {
+                    CheckStartup();
                     await ReceiverTests.Run();
                     await Inspect();
                     // Match Program.Main: the tray controller outlives the WPF event loop.
@@ -51,6 +52,44 @@ namespace Sideplay
                 return result;
             }
             catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+        }
+
+        static void CheckStartup()
+        {
+            // Exercise the checkbox against a disposable key outside Windows startup settings.
+            string testKey = @"Software\SideplayTest-" + Guid.NewGuid().ToString("N");
+            const string path = @"C:\Sample Apps\Sideplay.exe";
+            var startup = new StartupSetting(testKey, path);
+            try
+            {
+                var window = Program.LoadWindow();
+                using (var panel = new PanelController(window, false, startupSetting: startup))
+                {
+                    var toggle = (CheckBox)window.FindName("StartWithWindows");
+                    if (toggle.IsChecked != false) throw new Exception("Startup should default to off.");
+                    toggle.IsChecked = true;
+                    toggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+                    using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(testKey))
+                    {
+                        if ((string)key?.GetValue("Sideplay") != "\"" + path + "\" --tray")
+                            throw new Exception("Incorrect tray startup command.");
+                    }
+                    panel.Exit();
+                }
+
+                var secondWindow = Program.LoadWindow();
+                using (var panel = new PanelController(secondWindow, false, startupSetting: new StartupSetting(testKey, path)))
+                {
+                    var toggle = (CheckBox)secondWindow.FindName("StartWithWindows");
+                    if (toggle.IsChecked != true) throw new Exception("Startup preference did not persist.");
+                    toggle.IsChecked = false;
+                    toggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+                    if (startup.Enabled) throw new Exception("Startup entry was not removed.");
+                    panel.Exit();
+                }
+            }
+            finally { Microsoft.Win32.Registry.CurrentUser.DeleteSubKey(testKey, false); }
+            Console.WriteLine("Startup checkbox, quoted path, persistence and opt-out passed.");
         }
 
         static async Task Inspect()

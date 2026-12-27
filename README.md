@@ -12,6 +12,8 @@ Sideplay plays audio from a paired Android phone or iPhone alongside game audio 
 4. Click **X** or press **Alt+F4** to hide Sideplay in the system tray. Playback continues in the background. Click the tray icon or start Sideplay again to restore the window. If the icon is hidden, click the arrow by the clock.
 5. To quit completely, right-click the tray icon and choose **Exit Sideplay**. **Disconnect** stops phone playback and keeps Sideplay running.
 
+**Start with Windows** is off by default. Check it to start Sideplay in the system tray when you sign in to your Windows account. Click the tray icon or launch Sideplay again to open the window. Use **Connect** when you want phone audio. Uncheck the setting to stop future launches at sign-in. If Windows has separately disabled Sideplay in Startup apps, enable it there too.
+
 If you press **Connect** right after disconnecting, Sideplay waits up to two seconds for Windows to release the old audio connection. It checks the new link for one second before showing **Connected**. If Windows reports success but the link closes during setup, Sideplay tries once more after three seconds.
 
 **Reconnect if dropped** keeps retrying the same phone if an opened link drops, including during setup. The delays are 3, 8, 15, then 30 seconds between attempts. **Cancel**, **Disconnect**, and exiting stop retries. Sideplay starts disconnected each time.
