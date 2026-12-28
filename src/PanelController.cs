@@ -223,7 +223,7 @@ namespace Sideplay
             var sorted = sources.OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
             phones.ItemsSource = sorted;
             phones.SelectedItem = sorted.FirstOrDefault(d => d.Id == id) ?? sorted.FirstOrDefault();
-            if (connect && sorted.Length == 1) receiver.Connect(sorted[0].Id);
+            if (connect && sorted.Length == 1) receiver.Connect(sorted[0].Id, restore: true);
         }
 
         internal async Task Scan()
@@ -273,7 +273,7 @@ namespace Sideplay
             bool warning = silent || (idle && (Phone == null || notice != null) && !scanning);
             var state = scanning ? "Searching" : silent ? "No signal" : receiving ? "Receiving audio" :
                 connected ? "Connected" :
-                receiver.State == Phase.Waiting ? "Retrying" : !idle ? "Connecting" :
+                receiver.State == Phase.Waiting && !receiver.Restoring ? "Retrying" : !idle ? "Connecting" :
                 notice != null ? "Disconnected" : Phone == null ? "No phone" : "Ready";
 
             Get<TextBlock>("Status").Text = state;

@@ -70,6 +70,8 @@ Sideplay plays audio from one phone at a time. To switch, click **Disconnect**, 
 
 **Reconnect if dropped** retries the same phone after a dropped connection. Sideplay remembers your choice. It waits 3, 8, then 15 seconds between attempts, then retries every 30 seconds with no overall timeout. To stop, uncheck the box, click **Cancel** or **Disconnect**, or exit Sideplay. Pausing playback won’t trigger a reconnect.
 
+When Sideplay restarts itself while connected, such as after call setup, it keeps trying to restore the connection for about 30 seconds. Click **Cancel** to stop it.
+
 If you reconnect manually, Sideplay waits up to two seconds for Windows to release the old connection. It checks the new link for one second and tries once more after three seconds if the link immediately closes.
 
 </details>

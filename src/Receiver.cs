@@ -23,10 +23,14 @@ namespace Sideplay
         private static readonly TimeSpan Confirmation = TimeSpan.FromSeconds(1);
         private string source;
         private int retries;
+        // Right after a restart, Windows can refuse the phone's audio for a few seconds.
+        private static readonly int[] RestoreGaps = { 2, 4, 8, 12 };
 
         public event Action<string> Updated;
         public Phase State { get; private set; }
         public bool Busy => State != Phase.Idle;
+        // True while bringing back the connection from before a restart.
+        public bool Restoring { get; private set; }
         public bool Reconnect
         {
             get => reconnect;
@@ -46,13 +50,14 @@ namespace Sideplay
             this.delay = delay ?? Task.Delay;
         }
 
-        public void Connect(string id)
+        public void Connect(string id, bool restore = false)
         {
             if (Busy) return;
             session = new CancellationTokenSource();
             source = id;
             opened = false;
             retries = 0;
+            Restoring = restore;
             _ = Attempt(session.Token);
         }
 
@@ -74,7 +79,7 @@ namespace Sideplay
                         if (token.IsCancellationRequested) return;
                     }
                 }
-                Updated?.Invoke(retries > 0 ? "Reconnecting to your phone…" : "Opening the Bluetooth audio connection…");
+                Updated?.Invoke(Restoring ? "Connecting to your phone…" : retries > 0 ? "Reconnecting to your phone…" : "Opening the Bluetooth audio connection…");
                 var device = create(source);
                 current = device;
                 device.Changed += () => post(() => CheckState(device));
@@ -90,6 +95,7 @@ namespace Sideplay
                     if (device.Open)
                     {
                         retries = 0;
+                        Restoring = false;
                         State = Phase.Connected;
                         Updated?.Invoke($"Choose {Environment.MachineName} as your phone’s audio output. " +
                             "On Android, enable Media audio for this PC. On iPhone, use Control Center.");
@@ -128,6 +134,15 @@ namespace Sideplay
 
         private void Lost(string reason, bool earlyClose = false)
         {
+            if (Restoring && retries < RestoreGaps.Length)
+            {
+                State = Phase.Waiting;
+                Release();
+                Updated?.Invoke("Connecting to your phone…");
+                _ = RetryAfter(RestoreGaps[retries++], session.Token);
+                return;
+            }
+            Restoring = false;
             // Give an unstable manual open one more attempt. Only the opt-in setting
             // allows ongoing retries or recovery after an established link drops.
             bool retrySetup = earlyClose && retries == 0;
@@ -153,6 +168,7 @@ namespace Sideplay
         public void Stop(string reason = null)
         {
             State = Phase.Idle;
+            Restoring = false;
             session?.Cancel();
             session?.Dispose();
             session = null;

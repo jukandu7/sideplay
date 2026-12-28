@@ -81,6 +81,7 @@ namespace Sideplay
             Require(!receiver.Busy && latest.Disposed, "no automatic connection by default");
             Console.WriteLine("Simulated Bluetooth state tests passed.");
             await CheckQuickReconnect();
+            await CheckRestore();
             CheckSilentLink();
             await CheckPhonePicker();
             await CheckClosing();
@@ -160,6 +161,107 @@ namespace Sideplay
             await Dispatcher.Yield();
             Require(!receiver.Busy && attempts == prior, "cancel during teardown");
             Console.WriteLine("Quick reconnect, early closure, backoff and cancellation passed.");
+        }
+
+        private static async Task CheckRestore()
+        {
+            Fake device = null;
+            int attempts = 0;
+            double waited = 0;
+            TaskCompletionSource<bool> gate = null;
+            var receiver = new Receiver(action => action(), id =>
+            {
+                Require(device == null || device.Disposed, "release the old attempt before the next");
+                attempts++;
+                return device = new Fake();
+            }, (duration, token) =>
+            {
+                if (duration.TotalSeconds < 2) return Task.CompletedTask;
+                waited += duration.TotalSeconds;
+                gate = new TaskCompletionSource<bool>();
+                return gate.Task;
+            });
+            string last = null;
+            receiver.Updated += message => last = message;
+            async Task Fail()
+            {
+                device.Result.SetException(new System.Runtime.InteropServices.COMException("Not ready", unchecked((int)0x8007001F)));
+                await Dispatcher.Yield();
+            }
+            async Task Elapse()
+            {
+                gate.SetResult(true);
+                await Dispatcher.Yield();
+            }
+
+            // Success on a later try, with Reconnect if dropped off.
+            receiver.Connect("phone", restore: true);
+            await Fail();
+            Require(receiver.State == Phase.Waiting && receiver.Restoring && device.Disposed && last == "Connecting to your phone…", "wait after a failed restore");
+            receiver.Connect("phone");
+            Require(attempts == 1, "no second attempt while waiting");
+            await Elapse();
+            receiver.Connect("phone");
+            Require(attempts == 2 && receiver.State == Phase.Connecting, "one attempt at a time");
+            await Fail();
+            await Elapse();
+            device.Succeed();
+            await Dispatcher.Yield();
+            Require(attempts == 3 && receiver.State == Phase.Connected && !receiver.Restoring, "restore on a later try");
+            device.Drop();
+            Require(!receiver.Busy && attempts == 3, "a later drop follows the saved choice");
+
+            // Gives up after about 30 seconds with the clear message.
+            device = null;
+            attempts = 0;
+            receiver.Stop();
+            receiver.Connect("phone", restore: true);
+            waited = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                await Fail();
+                Require(receiver.State == Phase.Waiting, "keep trying");
+                await Elapse();
+            }
+            await Fail();
+            Require(!receiver.Busy && attempts == 5 && device.Disposed && waited == 26 && last.Contains("0x8007001F"), "give up with the reason");
+
+            // Cancel stops a waiting retry and a running one.
+            foreach (bool running in new[] { false, true })
+            {
+                receiver.Connect("phone", restore: true);
+                await Fail();
+                if (running) await Elapse();
+                int before = attempts;
+                var pending = gate;
+                receiver.Stop();
+                if (!running) pending.SetResult(true);
+                else device.Succeed();
+                await Dispatcher.Yield();
+                Require(!receiver.Busy && !receiver.Restoring && attempts == before && device.Disposed, "cancel a restore");
+            }
+
+            // A click on Connect still stops at the first refusal.
+            receiver.Connect("phone");
+            await Fail();
+            Require(!receiver.Busy, "manual connect does not retry a refusal");
+
+            // The panel uses restore only for --connect, and Cancel ends it.
+            var window = Program.LoadWindow();
+            var action = (Button)window.FindName("Action");
+            var status = (TextBlock)window.FindName("Status");
+            device = null;
+            var restored = new Receiver(act => act(), id => device = new Fake(), (duration, token) => new TaskCompletionSource<bool>().Task);
+            using (var panel = new PanelController(window, false, restored, connectOnce: true))
+            {
+                panel.ShowSources(new[] { new PlaybackSource("ios", "iPhone") });
+                await Fail();
+                Require(restored.Restoring && status.Text == "Connecting" && (string)action.Content == "Cancel", "show Connecting while restoring");
+                action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Require(!restored.Busy && status.Text == "Ready", "Cancel stops restoring");
+                panel.Exit();
+            }
+            Console.WriteLine("Restoring after a restart: later success, giving up, cancel and no overlap passed.");
         }
 
         private static void CheckSilentLink()
