@@ -24,6 +24,7 @@ namespace Sideplay
                     CheckStartup();
                     CheckReconnectPreference();
                     await ReceiverTests.Run();
+                    await CallTests.Run();
                     await Inspect();
                     // Match Program.Main: the tray controller outlives the WPF event loop.
                     var window = Program.LoadWindow();

@@ -19,6 +19,8 @@ namespace Sideplay
         private readonly Window window;
         private readonly Receiver receiver;
         private readonly SignalWave wave;
+        private readonly CallPanel calls;
+        private readonly Forms.ToolStripMenuItem trayStopCall;
         private readonly StartupSetting startup;
         private readonly CheckBox startWithWindows;
         private readonly ComboBox phones;
@@ -54,6 +56,7 @@ namespace Sideplay
             RefreshStartup();
             startWithWindows.Click += ChangeStartup;
             receiver = playbackReceiver ?? new Receiver(Post, id => new Playback(id));
+            calls = new CallPanel(window, Paint);
             wave.SignalChanged += Paint;
             linkCheck.Tick += (s, e) => receiver.VerifyLink();
             receiver.Updated += message => { notice = message; Paint(); };
@@ -84,6 +87,9 @@ namespace Sideplay
             menu.Items.Add("Show Sideplay", null, (s, e) => Post(Restore));
             trayAction = new Forms.ToolStripMenuItem("Connect", null, (s, e) => Post(Toggle));
             menu.Items.Add(trayAction);
+            trayStopCall = new Forms.ToolStripMenuItem("Stop call audio", null, (s, e) => Post(calls.Stop));
+            trayStopCall.Visible = false;
+            menu.Items.Add(trayStopCall);
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add("Exit Sideplay", null, (s, e) => Post(Exit));
             tray = new Forms.NotifyIcon { Icon = icon, Text = "Sideplay", ContextMenuStrip = menu, Visible = true };
@@ -203,7 +209,7 @@ namespace Sideplay
 
         internal async Task Scan()
         {
-            if (scanning || receiver.Busy || disposed) return;
+            if (scanning || receiver.Busy || calls.Busy || disposed) return;
             refreshAfterPairing = false;
             scanning = true;
             notice = null;
@@ -228,13 +234,18 @@ namespace Sideplay
 
         private void Toggle()
         {
-            if (receiver.Busy) receiver.Stop();
+            if (receiver.Busy)
+            {
+                calls.Stop();
+                receiver.Stop();
+            }
             else if (Phone != null && !scanning) receiver.Connect(Phone.Id);
         }
 
         private void Paint()
         {
             if (disposed) return;
+            calls.Select(Phone?.Id);
             bool idle = !receiver.Busy;
             bool connected = receiver.State == Phase.Connected;
             linkCheck.IsEnabled = connected;
@@ -257,17 +268,18 @@ namespace Sideplay
                 receiving ? "Phone audio is reaching Windows. If you can’t hear it, check the output below and the volume mixer." : notice ??
                 (Phone == null ? "Pair your Android phone or iPhone in Windows Bluetooth settings, then refresh." :
                 "Hear your phone and game through the same headphones.");
-            phones.IsEnabled = idle && !scanning && Phone != null;
+            phones.IsEnabled = idle && !calls.Busy && !scanning && Phone != null;
             Get<Button>("Refresh").IsEnabled = idle && !scanning;
             Get<Button>("Refresh").Visibility = Get<Button>("Pair").Visibility =
-                connected ? Visibility.Collapsed : Visibility.Visible;
+                connected || calls.Busy ? Visibility.Collapsed : Visibility.Visible;
             action.Content = idle ? "Connect" : connected ? "Disconnect" : "Cancel";
             action.IsEnabled = receiver.Busy || (!scanning && Phone != null);
             action.Background = idle ? (Brush)window.Resources["Mint"] : new SolidColorBrush(Color.FromRgb(52, 62, 83));
             action.Foreground = idle ? new SolidColorBrush(Color.FromRgb(12, 38, 44)) : Brushes.White;
             if (tray != null)
             {
-                tray.Text = "Sideplay · " + state;
+                trayStopCall.Visible = calls.Busy;
+                tray.Text = calls.Busy ? "Sideplay · Call audio · " + state : "Sideplay · " + state;
                 trayAction.Text = (string)action.Content;
                 trayAction.Enabled = action.IsEnabled;
             }
@@ -279,6 +291,7 @@ namespace Sideplay
             disposed = true;
             window.Closing -= OnClosing;
             application.SessionEnding -= OnSessionEnding;
+            calls.Dispose();
             linkCheck.Stop();
             wave.SignalChanged -= Paint;
             wave.Dispose();

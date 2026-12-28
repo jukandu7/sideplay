@@ -19,6 +19,22 @@ Click **X** to keep listening in the background. To quit, right-click the Sidepl
 ## Need help?
 
 <details>
+<summary>Can I use my PC headphones and microphone for phone calls? (1.1.0 beta feature)</summary>
+
+This feature is in the 1.1.0 source build. The v1.0.15 download supports media playback only.
+
+Sideplay can relay audio in both directions when Windows already has a Bluetooth hands-free connection to your phone. It can’t create that connection, answer calls, or select the PC inside WhatsApp or Discord. The app on your phone must offer your PC as a call audio destination.
+
+1. Use headphones and select the microphone and output you want as the defaults in Windows sound settings.
+2. Select your phone in Sideplay. During the call, choose your PC in the phone’s call audio menu.
+3. Expand **Call audio**, check the microphone and output names, then click **Start call audio with mic**. If Windows can’t find the hands-free connection, click **Check again** after the PC appears on the phone. Skip this step if another app already handles the call.
+4. Click **Stop call audio** when you finish. **Hanging up on the phone alone may leave the PC mic active.** Minimizing keeps it active. Clicking **X** stops call audio and leaves ordinary media playback in the tray.
+
+Call audio is experimental. The regular **Connect** button, startup and automatic reconnect never start the microphone. Sideplay sends live microphone audio only to the selected phone while call mode is running and saves no recordings. If your phone only supports media playback on this PC, use the phone for calls.
+
+</details>
+
+<details>
 <summary>My phone is connected but I can’t hear it</summary>
 
 1. Connect your headphones to your PC and check **Windows output** in Sideplay. Click the output name to change it in Windows.
