@@ -30,16 +30,19 @@ namespace Sideplay
             internal volatile bool On, Stuck, Curable = true, Broken, NoEntry;
             private volatile bool muted;
             internal volatile int Mutes;
+            // Its level rises while still muted, once freed.
+            internal volatile bool Rises;
+            internal long Longest;
             // Frees only with a mute this long.
             internal int Needs;
             private readonly Stopwatch held = new Stopwatch();
             public bool Streams() => Broken ? throw new InvalidOperationException("Simulated") : On;
-            public float Level() => On && !Stuck && !muted ? .4f : 0;
+            public float Level() => On && (muted ? Rises && held.ElapsedMilliseconds >= Needs : !Stuck) ? .4f : 0;
             public IMixerEntry Entry() => NoEntry ? null : this;
             public bool Muted
             {
                 get => muted;
-                set { if (value) { Mutes++; held.Restart(); } else if (muted && Curable && held.ElapsedMilliseconds >= Needs) Stuck = false; muted = value; }
+                set { if (value) { Mutes++; held.Restart(); } else if (muted) Longest = Math.Max(Longest, held.ElapsedMilliseconds); if (value) { } else if (muted && Curable && held.ElapsedMilliseconds >= Needs) Stuck = false; muted = value; }
             }
             internal void UserMutes() => muted = true;
         }
@@ -53,22 +56,32 @@ namespace Sideplay
         private static void CheckWatch()
         {
             TimeSpan At(double s) => TimeSpan.FromSeconds(s);
-            StreamWatch New() => new StreamWatch(At(1.5), At(.7), 3);
+            StreamWatch New() => new StreamWatch(At(1), At(.6), At(.4), 3);
             int Tries(StreamWatch w, double from, double to, Func<double, float> level, bool streams = true, bool call = false) =>
                 Enumerable.Range(0, (int)((to - from) * 10)).Count(i => w.Stuck(streams, level(from + i * .1), call, At(from + i * .1)));
             Require(Tries(New(), 0, 20, t => 0, streams: false) == 0, "a quiet phone is left alone");
             Require(Tries(New(), 0, 20, t => t > .8 ? .3f : 0) == 0, "a normal start is left alone");
-            Require(Tries(New(), 0, 1.4, t => 0) == 0 && Tries(New(), 0, 1.8, t => 0) == 1, "stuck after the wait");
+            Require(Tries(New(), 0, .95, t => 0) == 0 && Tries(New(), 0, 1.25, t => 0) == 1, "stuck after the wait");
             Require(Tries(New(), 0, 60, t => 0) == 3, "a few tries, then stop");
             Require(Tries(New(), 0, 60, t => 0, call: true) == 0, "nothing during a call");
             var paused = New();
             Require(Tries(paused, 0, 60, t => t < 5 ? .3f : 0) == 0, "a pause is no fault");
             Tries(paused, 60, 61, t => 0, streams: false);
-            Require(Tries(paused, 61, 63, t => 0) == 1, "the next stream is checked again");
+            Require(Tries(paused, 61, 62.25, t => 0) == 1, "the next stream is checked again");
             var talked = New();
             Tries(talked, 0, 5, t => .3f);
             Tries(talked, 5, 15, t => 0, call: true);
-            Require(Tries(talked, 15, 17, t => 0) == 1, "checked again after a call");
+            Require(Tries(talked, 15, 15.85, t => 0) == 1 && talked.Called, "checked again, sooner, after a call");
+            Tries(talked, 16, 17, t => 0, streams: false);
+            Require(Tries(talked, 17, 17.85, t => 0) == 1, "still sooner while no sound came since the call");
+            Tries(talked, 18, 19, t => .3f);
+            Tries(talked, 19, 20, t => 0, streams: false);
+            Require(!talked.Called && Tries(talked, 20, 20.85, t => 0) == 0, "the usual wait once sound came");
+            var timed = New();
+            Tries(timed, 5, 5.95, t => 0);
+            Require(timed.Waiting && timed.Began == At(5), "a silent start is watched closely");
+            Tries(timed, 6, 30, t => 0);
+            Require(!timed.Waiting && timed.Tries == 3 && timed.Began == At(5), "no close watch after the last try");
             const string input = "{0.0.1.00000000}.{11111111-2222-3333-4444-555555555555}";
             Require(PhoneSound.Belongs("a|b%b{11111111-2222-3333-4444-555555555555}", input) && !PhoneSound.Belongs("a|b%b{99999999-2222-3333-4444-555555555555}", input) &&
                 !PhoneSound.Belongs(null, input) && !PhoneSound.Belongs("anything", "") , "only the phone's own mixer entry");
@@ -77,7 +90,7 @@ namespace Sideplay
 
         private static SoundGuard Guard(FakeSound sound, MuteNote note, Func<bool> call = null, double hush = .05) =>
             new SoundGuard(call ?? (() => false), id => Task.FromResult<IPhoneSound>(sound), note)
-            { Patience = TimeSpan.FromMilliseconds(80), Again = TimeSpan.FromMilliseconds(80), ShortHush = TimeSpan.FromSeconds(hush), Hush = TimeSpan.FromSeconds(hush), Step = TimeSpan.FromMilliseconds(5) };
+            { Patience = TimeSpan.FromMilliseconds(80), Again = TimeSpan.FromMilliseconds(80), AfterCall = TimeSpan.FromMilliseconds(80), Close = TimeSpan.FromMilliseconds(5), ShortHush = TimeSpan.FromSeconds(hush), Hush = TimeSpan.FromSeconds(hush), Step = TimeSpan.FromMilliseconds(5) };
 
         private static async Task CheckGuard()
         {
@@ -104,12 +117,40 @@ namespace Sideplay
 
             sound = new FakeSound { On = true, Stuck = true, Needs = 200 };
             using (var guard = new SoundGuard(() => false, id => Task.FromResult<IPhoneSound>(sound), note) { Patience = TimeSpan.FromMilliseconds(80),
-                Again = TimeSpan.FromMilliseconds(80), ShortHush = TimeSpan.FromMilliseconds(20), Hush = TimeSpan.FromMilliseconds(260), Step = TimeSpan.FromMilliseconds(5) })
+                Again = TimeSpan.FromMilliseconds(80), AfterCall = TimeSpan.FromMilliseconds(80), Close = TimeSpan.FromMilliseconds(5), ShortHush = TimeSpan.FromMilliseconds(20), Hush = TimeSpan.FromMilliseconds(260), Step = TimeSpan.FromMilliseconds(5) })
             {
                 guard.Follow("a");
                 await Until(() => !sound.Stuck && !sound.Muted, "a longer second try");
                 await Task.Delay(200);
                 Require(sound.Mutes == 2, "a short try, then a long one");
+            }
+
+            // After a call the first try is a long one, and it ends as soon as sound comes.
+            foreach (bool rises in new[] { false, true })
+            {
+                bool call = true;
+                sound = new FakeSound { On = true, Stuck = true, Needs = 100, Rises = rises };
+                using (var guard = Guard(sound, note, () => call))
+                {
+                    guard.ShortHush = TimeSpan.FromMilliseconds(20);
+                    guard.Hush = TimeSpan.FromMilliseconds(rises ? 5000 : 200);
+                    guard.Follow("a"); await Task.Delay(100);
+                    call = false;
+                    await Until(() => !sound.Stuck && !sound.Muted, "freed after a call");
+                    await Task.Delay(200);
+                    Require(sound.Mutes == 1 && !note.Left && (!rises || sound.Longest < 2000), "one long try after a call, ended early by sound");
+                }
+            }
+
+            bool rings = false;
+            sound = new FakeSound { On = true, Stuck = true };
+            using (var guard = Guard(sound, note, () => rings, 30))
+            {
+                guard.Follow("a");
+                await Until(() => sound.Muted, "muted before a call");
+                rings = true;
+                await Until(() => !sound.Muted && !note.Left, "a call ends the mute");
+                Require(sound.Longest < 5000, "a call ends the mute at once");
             }
 
             sound = new FakeSound { On = true, Stuck = true, NoEntry = true };

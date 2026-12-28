@@ -26,8 +26,12 @@ namespace Sideplay
     // entry in the volume mixer frees it at once, without a new connection.
     internal sealed class SoundGuard : IDisposable
     {
-        // A healthy stream had sound after 0.8 seconds in a test.
-        internal TimeSpan Patience = TimeSpan.FromSeconds(1.5), Again = TimeSpan.FromSeconds(.7), ShortHush = TimeSpan.FromSeconds(.2), Hush = TimeSpan.FromSeconds(1), Step = TimeSpan.FromMilliseconds(150);
+        // A healthy stream had sound after 0.8 seconds in a test. After a call a stream is usually stuck.
+        internal TimeSpan Patience = TimeSpan.FromSeconds(1), AfterCall = TimeSpan.FromSeconds(.8), Again = TimeSpan.FromSeconds(.4);
+        // On this PC a short mute freed a new connection, but never a stream after a call.
+        internal TimeSpan ShortHush = TimeSpan.FromSeconds(.2), Hush = TimeSpan.FromSeconds(1);
+        // Looks more often only while a new stream is still silent.
+        internal TimeSpan Step = TimeSpan.FromMilliseconds(150), Close = TimeSpan.FromMilliseconds(50);
         internal const int MostTries = 3;
         private readonly Func<string, Task<IPhoneSound>> open;
         private readonly Func<bool> onCall;
@@ -66,9 +70,10 @@ namespace Sideplay
         private async Task Watch(string phone, CancellationToken token)
         {
             IPhoneSound sound = null;
-            var stream = new StreamWatch(Patience, Again, MostTries);
+            var stream = new StreamWatch(Patience, AfterCall, Again, MostTries);
             var clock = System.Diagnostics.Stopwatch.StartNew();
             TimeSpan? freed = null;
+            TimeSpan began = TimeSpan.Zero;
             while (!token.IsCancellationRequested)
             {
                 try
@@ -83,17 +88,18 @@ namespace Sideplay
                     {
                         bool streams = sound.Streams();
                         float level = streams ? sound.Level() : 0;
-                        if (level > 0 && freed != null)
+                        bool call = onCall();
+                        var now = clock.Elapsed;
+                        if (freed != null && (level > 0 || !streams || call))
                         {
-                            CallLog.Write($"phone sound: back after try {stream.Tries}, " + (clock.Elapsed - freed.Value).TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + " s");
+                            CallLog.Write(level > 0 ? $"phone sound: back after try {stream.Tries}, {Seconds(now - freed.Value)} after the mute, {Seconds(now - began)} silent in total" :
+                                $"phone sound: never came, {(call ? "a call began" : "the phone stopped sending")} after {Seconds(now - began)}");
                             freed = null;
                         }
-                        if (!streams) freed = null;
-                        if (stream.Stuck(streams, level, onCall(), clock.Elapsed))
+                        if (stream.Stuck(streams, level, call, now))
                         {
-                            // A short mute is less to wait for. A longer one was enough in a test.
-                            Free(sound, stream.Tries, token);
-                            freed = clock.Elapsed;
+                            began = stream.Began;
+                            if (Free(sound, stream, now, token)) freed = clock.Elapsed;
                         }
                     }
                 }
@@ -102,28 +108,45 @@ namespace Sideplay
                     // An endpoint can disappear while Windows opens or closes it.
                     sound = null;
                 }
-                await Pause(sound == null ? TimeSpan.FromSeconds(2) : Step, token);
+                await Pause(sound == null ? TimeSpan.FromSeconds(2) : stream.Waiting ? Close : Step, token);
             }
         }
 
-        private void Free(IPhoneSound sound, int number, CancellationToken token)
+        private static string Seconds(TimeSpan time) => time.TotalSeconds.ToString("0.00", CultureInfo.InvariantCulture) + " s";
+
+        // True when the phone's entry was muted and unmuted.
+        private bool Free(IPhoneSound sound, StreamWatch stream, TimeSpan now, CancellationToken token)
         {
             var entry = sound.Entry();
             // A phone the user muted stays muted.
-            if (entry == null || entry.Muted) { CallLog.Write("phone sound: stuck, " + (entry == null ? "no mixer entry" : "but muted by the user")); return; }
-            CallLog.Write("phone sound: stuck, try " + number);
+            if (entry == null || entry.Muted) { CallLog.Write("phone sound: stuck, " + (entry == null ? "no mixer entry" : "but muted by the user")); return false; }
+            // Finding the entry takes a moment. Sound or a call may have come since.
+            if (token.IsCancellationRequested || onCall() || sound.Level() > 0) return false;
+            CallLog.Write($"phone sound: stuck, try {stream.Tries}, {Seconds(now - stream.Began)} after the start" + (stream.Called ? ", after a call" : ""));
+            var most = stream.Tries == 1 && !stream.Called ? ShortHush : Hush;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            string end = "";
             note.Left = true;
             try
             {
                 entry.Muted = true;
-                // Closing or disconnecting ends the wait, and the entry is always unmuted.
-                token.WaitHandle.WaitOne(number == 1 ? ShortHush : Hush);
+                // Closing, disconnecting, a call or returning sound ends the wait early.
+                while (clock.Elapsed < most && end == "")
+                {
+                    var rest = most - clock.Elapsed;
+                    if (token.WaitHandle.WaitOne(rest <= TimeSpan.Zero ? TimeSpan.Zero : rest < Close ? rest : Close)) end = ", ended by disconnecting";
+                    else if (onCall()) end = ", ended by a call";
+                    else if (sound.Level() > 0) end = ", sound came while muted";
+                }
             }
             finally
             {
+                // The entry is always unmuted.
                 entry.Muted = false;
                 note.Left = false;
             }
+            CallLog.Write("phone sound: muted for " + Seconds(clock.Elapsed) + end);
+            return true;
         }
 
         public void Dispose()
@@ -141,16 +164,29 @@ namespace Sideplay
     // Once sound has arrived, silence is just a pause.
     internal sealed class StreamWatch
     {
-        private readonly TimeSpan patience, again;
+        private readonly TimeSpan patience, afterCall, again;
         private readonly int most;
         private TimeSpan? since;
         private bool heard;
         internal int Tries { get; private set; }
+        // When this stream started.
+        internal TimeSpan Began { get; private set; }
+        // No sound has arrived since the last call.
+        internal bool Called { get; private set; }
+        // A stream is still silent and more tries are left.
+        internal bool Waiting => since != null && !heard && Tries < most;
 
-        internal StreamWatch(TimeSpan patience, TimeSpan again, int most) { this.patience = patience; this.again = again; this.most = most; }
+        internal StreamWatch(TimeSpan patience, TimeSpan afterCall, TimeSpan again, int most)
+        {
+            this.patience = patience;
+            this.afterCall = afterCall;
+            this.again = again;
+            this.most = most;
+        }
 
         internal bool Stuck(bool streams, float level, bool call, TimeSpan now)
         {
+            Called |= call;
             if (!streams || call)
             {
                 since = null;
@@ -158,9 +194,14 @@ namespace Sideplay
                 Tries = 0;
                 return false;
             }
-            heard |= level > 0;
-            if (since == null) since = now;
-            if (heard || Tries >= most || now - since < (Tries == 0 ? patience : again)) return false;
+            if (level > 0) { heard = true; Called = false; }
+            if (since == null)
+            {
+                since = now;
+                if (Tries == 0) Began = now;
+            }
+            if (heard || Tries >= most || now - since < (Tries > 0 ? again : Called ? afterCall : patience)) return false;
+            // The next wait starts at the next look, after the mute.
             since = null;
             Tries++;
             return true;
