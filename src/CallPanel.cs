@@ -1,4 +1,6 @@
 using System;
+using System.Linq;
+using Microsoft.Win32;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -16,7 +18,14 @@ namespace Sideplay
         private readonly Button options, action;
         private readonly FrameworkElement details;
         private readonly TextBlock status, devices, caret;
-        private readonly Func<string, Task<CallRoute>> find;
+        private readonly Func<string, string, Task<CallRoute>> find;
+        private readonly Func<Task<CallRoute.Microphone[]>> listMics;
+        private readonly ComboBox microphones;
+        private readonly Button refreshMics;
+        private readonly string preferencesKey;
+        private const string MicSetting = "CallMicrophone";
+        private string preferredMic;
+        private bool loadingMics;
         private readonly Action<CallRoute, CancellationToken, Action> run;
         private readonly Action changed;
         private CallRoute preview;
@@ -27,14 +36,28 @@ namespace Sideplay
         private bool Expanded => details.Visibility == Visibility.Visible;
         internal bool Busy => session != null;
 
-        internal CallPanel(Window window, Action changed, Func<string, Task<CallRoute>> find = null,
-                           Action<CallRoute, CancellationToken, Action> run = null)
+        internal CallPanel(Window window, Action changed, Func<string, string, Task<CallRoute>> find = null,
+                           Action<CallRoute, CancellationToken, Action> run = null,
+                           Func<Task<CallRoute.Microphone[]>> listMics = null,
+                           string preferencesKey = @"Software\Sideplay")
         {
             this.window = window;
             title = window.Title;
             this.changed = changed;
             this.find = find ?? CallRoute.Find;
             this.run = run ?? CallAudio.Run;
+            this.listMics = listMics ?? CallRoute.Microphones;
+            this.preferencesKey = preferencesKey;
+            microphones = (ComboBox)window.FindName("CallMic");
+            refreshMics = (Button)window.FindName("RefreshMics");
+            try
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(preferencesKey))
+                    preferredMic = key?.GetValue(MicSetting) as string ?? "";
+            }
+            catch (Exception) { preferredMic = null; }
+            microphones.SelectionChanged += MicChanged;
+            refreshMics.Click += (s, e) => Refresh();
             options = (Button)window.FindName("CallOptions");
             action = (Button)window.FindName("CallAction");
             details = (FrameworkElement)window.FindName("CallDetails");
@@ -86,7 +109,30 @@ namespace Sideplay
             if (e.Mode == Microsoft.Win32.PowerModes.Suspend) DevicesChanged();
         }
 
-        private void InputChanged(object sender, DefaultAudioCaptureDeviceChangedEventArgs args) => DevicesChanged();
+        private void MicChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (disposed || loadingMics || Busy || !(microphones.SelectedItem is CallRoute.Microphone mic)) return;
+            preferredMic = mic.Id;
+            Refresh(reloadMics: false);
+            try
+            {
+                using (var key = Registry.CurrentUser.CreateSubKey(preferencesKey))
+                    key.SetValue(MicSetting, preferredMic, RegistryValueKind.String);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(window, "Microphone changed for this session only. " + ex.Message,
+                    "Sideplay", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void InputChanged(object sender, DefaultAudioCaptureDeviceChangedEventArgs args) =>
+            window.Dispatcher.InvokeAsync(() =>
+            {
+                if (disposed) return;
+                if (preferredMic == "") Stop();
+                if (!Busy) Refresh();
+            });
         private void OutputChanged(object sender, DefaultAudioRenderDeviceChangedEventArgs args) => DevicesChanged();
 
         private void DevicesChanged() => window.Dispatcher.InvokeAsync(() =>
@@ -102,7 +148,7 @@ namespace Sideplay
             else Refresh();
         }
 
-        private async void Refresh()
+        private async void Refresh(bool reloadMics = true)
         {
             int request = ++revision;
             preview = null;
@@ -110,14 +156,39 @@ namespace Sideplay
             devices.Text = "";
             action.Content = "Check again";
             action.IsEnabled = false;
-            status.Text = phone == null ? "Select a paired phone first." : "Checking hands-free audio…";
-            if (phone == null) return;
+            status.Text = "Checking audio devices…";
+            refreshMics.IsEnabled = true;
+            microphones.IsEnabled = !reloadMics;
             try
             {
-                var route = await find(phone);
+                if (reloadMics)
+                {
+                    var choices = await listMics();
+                    if (request != revision) return;
+                    loadingMics = true;
+                    try
+                    {
+                        microphones.ItemsSource = choices;
+                        microphones.SelectedItem = choices.FirstOrDefault(m => m.Id == preferredMic);
+                    }
+                    finally { loadingMics = false; }
+                    microphones.IsEnabled = choices.Length > 0;
+                }
+                if (microphones.SelectedItem == null)
+                {
+                    status.Text = microphones.Items.Count == 0 ? "No PC microphone found. Connect one and refresh." :
+                        "Choose a microphone. Your previous input isn’t available.";
+                    return;
+                }
+                if (phone == null)
+                {
+                    status.Text = "Select a paired phone first.";
+                    return;
+                }
+                var route = await find(phone, preferredMic);
                 if (request != revision) return;
                 preview = route;
-                devices.Text = $"Mic   {route.MicName}\nOutput   {route.OutputName}";
+                devices.Text = $"Output   {route.OutputName}";
                 status.Text = $"Choose {Environment.MachineName} in the call’s audio menu. Use headphones to avoid echo. Stop here when your call ends.";
                 action.Content = "Start call audio with mic";
             }
@@ -146,7 +217,7 @@ namespace Sideplay
             var current = session = new CancellationTokenSource();
             var token = current.Token;
             ++revision;
-            options.IsEnabled = false;
+            options.IsEnabled = microphones.IsEnabled = refreshMics.IsEnabled = false;
             action.Content = "Cancel";
             status.Text = "Opening call audio…";
             changed();
@@ -154,7 +225,7 @@ namespace Sideplay
             try
             {
                 // Refuse a substituted phone or microphone between preview and consent.
-                var route = await find(phone);
+                var route = await find(phone, preferredMic);
                 token.ThrowIfCancellationRequested();
                 if (!approved.Matches(route))
                     throw new InvalidOperationException("Audio devices changed. Check again before starting.");
@@ -176,7 +247,7 @@ namespace Sideplay
                 if (!disposed)
                 {
                     window.Title = title;
-                    options.IsEnabled = true;
+                    options.IsEnabled = microphones.IsEnabled = refreshMics.IsEnabled = true;
                     action.ClearValue(Control.ForegroundProperty);
                     action.IsEnabled = true;
                     if (message == null) Refresh();

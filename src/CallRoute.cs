@@ -67,16 +67,41 @@ namespace Sideplay
             return new CallRoute(input.Id, render.Id, mic.Id, output.Id, micName, outputName);
         }
 
-        internal static async Task<CallRoute> Find(string source)
+        internal sealed class Microphone
+        {
+            // An empty preference follows Windows. A specific interface ID pins that mic.
+            public string Id { get; }
+            public string Name { get; }
+
+            internal Microphone(string id, string name) { Id = id; Name = name; }
+        }
+
+        internal static async Task<Microphone[]> Microphones()
+        {
+            var devices = await DeviceInformation.FindAllAsync(MediaDevice.GetAudioCaptureSelector());
+            var inputs = devices.Where(d => d.IsEnabled)
+                .OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase)
+                .Select(d => new Microphone(d.Id, d.Name)).ToList();
+            var defaultId = MediaDevice.GetDefaultAudioCaptureId(AudioDeviceRole.Default);
+            var current = inputs.FirstOrDefault(m => m.Id == defaultId);
+            if (current != null)
+                inputs.Insert(0, new Microphone("", "Windows default · " + current.Name));
+            return inputs.ToArray();
+        }
+
+        internal static async Task<CallRoute> Find(string source, string preferredMic)
         {
             var phone = Endpoint.Read(await DeviceInformation.CreateFromIdAsync(source, new[] { Container }));
             if (phone == null || phone.Group == Guid.Empty) throw new InvalidOperationException(Unavailable);
             var endpoints = await DeviceInformation.FindAllAsync(AudioEndpoints, new[] { Parent, Container },
                 DeviceInformationKind.Device);
-            var micId = MediaDevice.GetDefaultAudioCaptureId(AudioDeviceRole.Default);
+            var micId = string.IsNullOrEmpty(preferredMic)
+                ? MediaDevice.GetDefaultAudioCaptureId(AudioDeviceRole.Default) : preferredMic;
             var outputId = MediaDevice.GetDefaultAudioRenderId(AudioDeviceRole.Default);
             var props = new[] { Container, Instance };
             var mic = string.IsNullOrEmpty(micId) ? null : await DeviceInformation.CreateFromIdAsync(micId, props);
+            if (mic == null || !mic.IsEnabled)
+                throw new InvalidOperationException("Microphone unavailable. Choose another microphone or reconnect it.");
             var output = string.IsNullOrEmpty(outputId) ? null : await DeviceInformation.CreateFromIdAsync(outputId, props);
             return Match(phone.Group, endpoints.Select(Endpoint.Read).ToArray(), Endpoint.Read(mic), Endpoint.Read(output),
                 mic?.Name, output?.Name, CallAudio.DataFlow);

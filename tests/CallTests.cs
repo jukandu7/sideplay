@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using Endpoint = Sideplay.CallRoute.Endpoint;
+using Microphone = Sideplay.CallRoute.Microphone;
 
 namespace Sideplay
 {
@@ -90,6 +91,79 @@ namespace Sideplay
 
         internal static async Task Run()
         {
+            string key = @"Software\SideplayTest-" + Guid.NewGuid().ToString("N");
+            try
+            {
+                await CheckControls(key);
+                await CheckPicker(key);
+            }
+            finally { Microsoft.Win32.Registry.CurrentUser.DeleteSubKey(key, false); }
+        }
+
+        private static async Task CheckPicker(string key)
+        {
+            var route = CheckMatching();
+            var system = new Microphone("", "Windows default");
+            var usb = new Microphone("usb-id", "USB mic");
+            var other = new Microphone("other-id", "USB mic");
+            var choices = new[] { system, usb, other };
+            string opened = null;
+            Task<CallRoute> Find(string phone, string mic) => Task.FromResult(new CallRoute(
+                route.PhoneInput, route.PhoneOutput, mic == "" ? route.Mic : mic, route.Output, "Mic", "Headphones"));
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                var window = Program.LoadWindow();
+                window.Opacity = 0;
+                window.ShowInTaskbar = false;
+                window.ShowActivated = false;
+                var picker = (ComboBox)window.FindName("CallMic");
+                void Click(string id) => ((Button)window.FindName(id)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                using (var panel = new CallPanel(window, () => { }, Find, (path, token, started) =>
+                    {
+                        opened = path.Mic;
+                        started();
+                        token.WaitHandle.WaitOne(5000);
+                    }, () => Task.FromResult(choices), key))
+                {
+                    window.Show();
+                    panel.Select("phone");
+                    Click("CallOptions");
+                    if (attempt == 0)
+                    {
+                        Require(picker.SelectedItem == system, "follow default initially");
+                        picker.SelectedItem = usb;
+                        Require(opened == null, "selection does not open mic");
+                        Click("CallAction");
+                        await Until(() => window.Title.Contains("mic on"));
+                        Require(opened == usb.Id && !picker.IsEnabled, "use chosen mic and lock while forwarding");
+                        Click("CallAction");
+                        await Until(() => !panel.Busy);
+                        Require(picker.IsEnabled && picker.SelectedItem == usb, "unlock on stop");
+                        choices = new[] { system, other, usb };
+                    }
+                    else
+                    {
+                        Require(picker.SelectedItem == usb, "restore saved ID across restart and reorder");
+                        choices = new[] { system, other };
+                        Click("RefreshMics");
+                        Require(picker.SelectedItem == null, "missing mic never falls back by name or default");
+                        Click("CallAction");
+                        Require(!panel.Busy, "no start without a selected microphone");
+                        picker.SelectedItem = system;
+                        Click("CallAction");
+                        await Until(() => window.Title.Contains("mic on"));
+                        Require(opened == route.Mic, "return to default");
+                        panel.Stop();
+                        await Until(() => !panel.Busy);
+                    }
+                    window.Close();
+                }
+            }
+            Console.WriteLine("Mic selection, persistence, unplug, default and stop passed.");
+        }
+
+        private static async Task CheckControls(string key)
+        {
             var route = CheckMatching();
             CheckPackets();
             var next = route;
@@ -101,13 +175,13 @@ namespace Sideplay
             window.ShowActivated = false;
             var action = (Button)window.FindName("CallAction");
             void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            using (var panel = new CallPanel(window, () => { }, id => Task.FromResult(next),
+            using (var panel = new CallPanel(window, () => { }, (id, mic) => Task.FromResult(next),
                 (path, token, started) =>
                 {
                     Interlocked.Increment(ref starts);
                     started();
                     token.WaitHandle.WaitOne(5000);
-                }))
+                }, () => Task.FromResult(new[] { new Microphone("", "Default") }), key))
             {
                 window.Show();
                 panel.Select("phone");

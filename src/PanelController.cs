@@ -56,7 +56,7 @@ namespace Sideplay
             RefreshStartup();
             startWithWindows.Click += ChangeStartup;
             receiver = playbackReceiver ?? new Receiver(Post, id => new Playback(id));
-            calls = new CallPanel(window, Paint);
+            calls = new CallPanel(window, Paint, preferencesKey: preferencesKey);
             wave.SignalChanged += Paint;
             linkCheck.Tick += (s, e) => receiver.VerifyLink();
             receiver.Updated += message => { notice = message; Paint(); };

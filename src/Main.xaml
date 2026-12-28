@@ -69,6 +69,32 @@
         </Setter.Value>
       </Setter>
     </Style>
+    <ControlTemplate x:Key="DevicePicker" TargetType="ComboBox">
+      <Grid>
+        <ToggleButton Name="Picker" Focusable="False" ClickMode="Press" Cursor="Hand"
+                      IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+          <ToggleButton.Template>
+            <ControlTemplate TargetType="ToggleButton">
+              <Border Name="Frame" Background="#1A202E" BorderBrush="#333C51" BorderThickness="1" CornerRadius="10" Height="{Binding Height, RelativeSource={RelativeSource AncestorType=ComboBox}}">
+                <DockPanel Margin="14,0">
+                  <TextBlock Style="{StaticResource Glyph}" Foreground="{StaticResource Muted}" Text="&#xE70D;" FontSize="13" DockPanel.Dock="Right"/>
+                  <TextBlock Text="{Binding SelectedItem.Name, RelativeSource={RelativeSource AncestorType=ComboBox}, FallbackValue='Select a device', TargetNullValue='Select a device'}"
+                             TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="#F5F7FD" Margin="0,0,8,0" FontWeight="SemiBold" FontSize="{Binding FontSize, RelativeSource={RelativeSource AncestorType=ComboBox}}"/>
+                </DockPanel>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource Mint}"/></Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </ToggleButton.Template>
+        </ToggleButton>
+        <Popup Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" Focusable="False">
+          <Border Width="{Binding ActualWidth, ElementName=Picker}" Background="#212838" CornerRadius="10" Padding="4" BorderBrush="#404C65" BorderThickness="1">
+            <ScrollViewer MaxHeight="180"><ItemsPresenter/></ScrollViewer>
+          </Border>
+        </Popup>
+      </Grid>
+    </ControlTemplate>
   </Window.Resources>
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="#10131C">
     <StackPanel Margin="24,20,24,18">
@@ -135,39 +161,8 @@
         <Button Name="Pair" DockPanel.Dock="Right" Content="Pair a device"/>
         <TextBlock Style="{StaticResource Label}" VerticalAlignment="Center" Text="Phone"/>
       </DockPanel>
-      <ComboBox Name="Phones" AutomationProperties.Name="Paired Bluetooth audio sources">
-        <ComboBox.Template>
-          <ControlTemplate TargetType="ComboBox">
-            <Grid>
-              <ToggleButton Name="Picker" Focusable="False" ClickMode="Press" Cursor="Hand"
-                            IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
-                <ToggleButton.Template>
-                  <ControlTemplate TargetType="ToggleButton">
-                    <Border Name="Frame" Background="#1A202E" BorderBrush="#333C51" BorderThickness="1" CornerRadius="10" Height="48">
-                      <DockPanel Margin="14,0">
-                        <TextBlock Style="{StaticResource Glyph}" Foreground="{StaticResource Muted}" Text="&#xE70D;" FontSize="13" DockPanel.Dock="Right"/>
-                        <TextBlock Text="{Binding SelectedItem.Name, RelativeSource={RelativeSource AncestorType=ComboBox}, FallbackValue='No phone selected', TargetNullValue='No phone selected'}"
-                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="#F5F7FD" Margin="0,0,8,0" FontWeight="SemiBold" FontSize="15"/>
-                      </DockPanel>
-                    </Border>
-                    <ControlTemplate.Triggers>
-                      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource Mint}"/></Trigger>
-                    </ControlTemplate.Triggers>
-                  </ControlTemplate>
-                </ToggleButton.Template>
-              </ToggleButton>
-              <Popup Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" Focusable="False">
-                <Border Width="{Binding ActualWidth, ElementName=Picker}" Background="#212838" CornerRadius="10" Padding="4" BorderBrush="#404C65" BorderThickness="1">
-                  <ScrollViewer MaxHeight="180"><ItemsPresenter/></ScrollViewer>
-                </Border>
-              </Popup>
-            </Grid>
-          </ControlTemplate>
-        </ComboBox.Template>
-        <ComboBox.ItemTemplate>
-          <DataTemplate><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/></DataTemplate>
-        </ComboBox.ItemTemplate>
-      </ComboBox>
+      <ComboBox Name="Phones" AutomationProperties.Name="Paired Bluetooth audio sources"
+                Template="{StaticResource DevicePicker}" Height="48" FontSize="15" DisplayMemberPath="Name"/>
       <TextBlock Style="{StaticResource Label}" Margin="0,15,0,6" Text="Windows output"/>
       <Button Name="Sound" Background="#1A202E" Padding="14,0" Height="48" HorizontalContentAlignment="Stretch" ToolTip="Open Windows sound settings">
         <DockPanel>
@@ -203,6 +198,15 @@
             </DockPanel>
           </Button>
           <StackPanel Name="CallDetails" Visibility="Collapsed" Margin="14,0,14,13">
+            <DockPanel Margin="0,0,0,5">
+              <Button Name="RefreshMics" DockPanel.Dock="Right" Margin="0,0,-7,0" Padding="8,4"
+                      AutomationProperties.Name="Refresh microphones" ToolTip="Refresh microphones">
+                <TextBlock Style="{StaticResource Glyph}" Text="&#xE72C;" FontSize="14"/>
+              </Button>
+              <TextBlock Style="{StaticResource Label}" VerticalAlignment="Center" Text="Microphone"/>
+            </DockPanel>
+            <ComboBox Name="CallMic" AutomationProperties.Name="Call microphone" Height="38" FontSize="13"
+                      Template="{StaticResource DevicePicker}" DisplayMemberPath="Name" Margin="0,0,0,8"/>
             <TextBlock Name="CallDevices" Foreground="#F5F7FD" TextWrapping="Wrap" FontSize="13" LineHeight="19"/>
             <TextBlock Name="CallStatus" Foreground="#CFD7E9" TextWrapping="Wrap" FontSize="13"
                        LineHeight="18" Margin="0,5,0,10" AutomationProperties.LiveSetting="Polite"/>
