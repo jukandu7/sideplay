@@ -37,7 +37,7 @@ Yes, for regular phone calls on Windows 11. Calls need a one-time setup. Music w
 - To check your mic, click **Test mic** under **Call audio** and speak. The small wave shows what your mic picks up, and Sideplay tells you whether it hears you. The test ends after 15 seconds, or sooner if you click **Stop**, hide the window or get a call. During a call on this PC, the wave shows your mic level by itself.
 - Use headphones to avoid echo.
 
-Windows carries the call and uses its default mic. Sideplay opens your mic only while you run **Test mic**. It measures loudness and never records, saves or plays the sound. The **Call audio** section is in the 1.4.0 source build. The v1.0.15 download supports media playback only.
+Windows carries the call and uses its default mic. Sideplay opens your mic only while you run **Test mic**. It measures loudness and never records, saves or plays the sound.
 
 </details>
 
@@ -89,7 +89,7 @@ If you reconnect manually, Sideplay waits up to two seconds for Windows to relea
 
 The wave follows your phone’s real audio level. Louder sound makes it taller. New sound starts beside the phone and travels to the headphones in about two seconds. A still row of dots means silence. If the reading stays exactly the same for eight seconds, the wave settles. Sideplay checks for a fresh meter if the reading freezes or falls silent. Metering pauses when the window is minimized or hidden. Sideplay still checks the Bluetooth connection every five seconds.
 
-Sideplay makes no recordings and stores no pairing information. Windows handles pairing and playback.
+Sideplay makes no recordings. It remembers the last phone you used, only on this PC, so it can reconnect. Windows handles pairing and playback.
 
 </details>
 
