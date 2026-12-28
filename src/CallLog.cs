@@ -1,0 +1,43 @@
+using System;
+using System.IO;
+using System.Linq;
+
+namespace Sideplay
+{
+    // A short list of call and pairing steps on this PC, for finding faults after a restart.
+    // Never holds names, addresses, numbers or sound.
+    internal static class CallLog
+    {
+        internal const int Most = 200;
+        // Only the running app sets this. Tests write nothing.
+        internal static string Location;
+        private static readonly object gate = new object();
+
+        internal static string Default => System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Sideplay", "steps.log");
+
+        internal static void Write(string step, Exception problem = null)
+        {
+            if (Location == null) return;
+            string line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {step}" + (problem == null ? "" : $" 0x{problem.HResult:X8}");
+            try
+            {
+                lock (gate)
+                {
+                    Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Location));
+                    var lines = File.Exists(Location) ? File.ReadAllLines(Location) : new string[0];
+                    File.WriteAllLines(Location, lines.Skip(Math.Max(0, lines.Length - Most + 1)).Concat(new[] { line }));
+                }
+            }
+            catch (Exception) { /* The log never gets in the way. */ }
+        }
+
+        // Runs a step and notes how it ended.
+        internal static void Run(string step, Action act)
+        {
+            try { act(); }
+            catch (Exception ex) { Write(step + " failed", ex); throw; }
+            Write(step + " ok");
+        }
+    }
+}

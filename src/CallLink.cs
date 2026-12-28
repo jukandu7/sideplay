@@ -203,14 +203,17 @@ namespace Sideplay
             return await task;
         }
 
-        public void Dispose()
+        public void Dispose() => Close(limit + TimeSpan.FromSeconds(1));
+
+        // Releases the phone's calls. False when that took longer than the wait.
+        internal bool Close(TimeSpan wait)
         {
-            if (disposed) return;
+            if (disposed) return true;
             disposed = true;
             session?.Cancel();
             // The work never waits for the UI thread, so this cannot deadlock.
-            try { work.Wait(limit + TimeSpan.FromSeconds(1)); }
-            catch (AggregateException) { }
+            try { return work.Wait(wait); }
+            catch (AggregateException) { return true; }
         }
     }
 }

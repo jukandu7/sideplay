@@ -9,7 +9,7 @@ You only need **Sideplay.exe**. There’s no installer or phone app.
 ## First use
 
 1. Double-click **Sideplay.exe** on your PC.
-2. Select your phone. If it isn’t paired yet, click **Pair a device**, pair it in Windows, then return to Sideplay and click the refresh icon.
+2. Select your phone. If it isn’t paired yet, click **Pair a device** and pair it in Windows. It then appears in Sideplay by itself.
 3. Click **Connect** and play something on your phone.
 
 Click **X** to keep listening in the background. To quit, right-click the Sideplay icon near the clock and choose **Exit Sideplay**.
@@ -57,7 +57,9 @@ Bluetooth can add delay, especially when you also use wireless headphones.
 <details>
 <summary>My phone is missing or I want to switch phones</summary>
 
-Close any other Bluetooth receiver app using your phone. Check that your phone is paired with Windows, then click the refresh icon next to **Pair a device**.
+Close any other Bluetooth receiver app using your phone. Paired phones appear by themselves. If Sideplay shows **No phone found**, the text above it says why.
+
+Windows can show an iPhone as connected even though its audio pairing is gone. If that happens, forget this PC in the phone’s Bluetooth settings, then click **Pair a device** and pair it again.
 
 Sideplay plays audio from one phone at a time. To switch, click **Disconnect**, select another phone and click **Connect**.
 
@@ -68,7 +70,7 @@ Sideplay plays audio from one phone at a time. To switch, click **Disconnect**, 
 
 **Start with Windows** opens Sideplay in the tray when you sign in. The box also shows whether Windows has turned Sideplay off in Startup apps.
 
-Whenever Sideplay opens, it reconnects the last phone if that phone was still connected when Sideplay last closed. It tries for about 30 seconds. If you clicked **Disconnect**, it stays disconnected.
+Whenever Sideplay opens, it reconnects the last phone if that phone was still connected when Sideplay last closed. It waits for Bluetooth and your phone to appear in Windows, then tries for about 30 seconds. If you clicked **Disconnect** or picked another phone, it leaves the last one alone.
 
 The phone list shows the name set on your phone. If Windows doesn’t know it, you may see a general name such as **iPhone**.
 
@@ -89,7 +91,7 @@ If you reconnect manually, Sideplay waits up to two seconds for Windows to relea
 
 The wave follows your phone’s real audio level. Louder sound makes it taller. New sound starts beside the phone and travels to the headphones in about two seconds. A still row of dots means silence. If the reading stays exactly the same for eight seconds, the wave settles. Sideplay checks for a fresh meter if the reading freezes or falls silent. Metering pauses when the window is minimized or hidden. Sideplay still checks the Bluetooth connection every five seconds.
 
-Sideplay makes no recordings. It remembers the last phone you used, only on this PC, so it can reconnect. Windows handles pairing and playback.
+Sideplay makes no recordings. It remembers the last phone you used, only on this PC, so it can reconnect. It also keeps a short list of recent connection steps in `%LOCALAPPDATA%\Sideplay\steps.log` for troubleshooting, without names, numbers or addresses. Windows handles pairing and playback.
 
 </details>
 
@@ -122,6 +124,6 @@ The x64 executable targets Windows 10 build 19041 or later with .NET Framework 4
 .\build.ps1 -Check
 ```
 
-The first command produces a standalone `bin\Sideplay.exe`. The check simulates Android and iPhone selection, switching, reconnection, tray behavior, taskbar grouping, call setup, call handling and the mic test. It also reads the real paired playback sources, default output, microphone list and Windows call state, sets the default microphone to the one already in use, and renders the panel offscreen to `obj\preview.png` and sample waves to `obj\waves.png`. It never opens a Bluetooth playback connection or a microphone, installs the call package, registers for calls or asks for administrator rights. The local preview can contain your device names. Both output folders are ignored by Git.
+The first command produces a standalone `bin\Sideplay.exe`. The check simulates Android and iPhone selection, switching, late or missing phones, reconnection, tray behavior, taskbar grouping, call setup, call handling and the mic test. It also reads the real paired playback sources, default output, microphone list and Windows call state, sets the default microphone to the one already in use, and renders the panel offscreen to `obj\preview.png` and sample waves to `obj\waves.png`. It never opens a Bluetooth playback connection or a microphone, installs the call package, registers for calls or asks for administrator rights. The local preview can contain your device names. Both output folders are ignored by Git.
 
 </details>

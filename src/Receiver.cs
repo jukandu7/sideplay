@@ -24,6 +24,8 @@ namespace Sideplay
         private string source;
         internal string Source => source;
         private int retries;
+        // Windows usually reports its own timeout first.
+        internal TimeSpan OpenLimit = TimeSpan.FromSeconds(30);
         // Right after a restart, Windows can refuse the phone's audio for a few seconds.
         private static readonly int[] RestoreGaps = { 2, 4, 8, 12 };
 
@@ -84,7 +86,13 @@ namespace Sideplay
                 var device = create(source);
                 current = device;
                 device.Changed += () => post(() => CheckState(device));
-                failure = await device.Start();
+                var start = device.Start();
+                if (await Task.WhenAny(start, Task.Delay(OpenLimit, token)) == start) failure = await start;
+                else
+                {
+                    _ = start.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                    failure = "Windows took too long to open the connection. Try again.";
+                }
                 if (token.IsCancellationRequested) return;
                 if (failure == null)
                 {

@@ -26,6 +26,7 @@ namespace Sideplay
                     CheckReconnectPreference();
                     PinTests.Run();
                     await ReceiverTests.Run();
+                    await FinderTests.Run();
                     await CallTests.Run();
                     await LinkTests.Run();
                     await MicTests.Run();
@@ -278,8 +279,15 @@ namespace Sideplay
                     (typeof(Program).Assembly.GetManifestResourceStream("Calls.msix")?.Length > 0));
                 Console.WriteLine("Windows output: " + ((TextBlock)window.FindName("Output")).Text);
                 Console.WriteLine("Status: " + ((TextBlock)window.FindName("Status")).Text);
-                if (((Button)window.FindName("Action")).IsEnabled != (phones.Items.Count > 0))
+                if (!((Button)window.FindName("Action")).IsEnabled)
                     throw new Exception("Unexpected Connect button state.");
+                await Render(window, @"obj\preview.png");
+            }
+        }
+
+        internal static async Task Render(Window window, string path)
+        {
+            {
                 var body = (FrameworkElement)window.Content;
                 body.Measure(new Size(480, double.PositiveInfinity));
                 int height = (int)Math.Ceiling(body.DesiredSize.Height);
@@ -290,7 +298,7 @@ namespace Sideplay
                 bitmap.Render(body);
                 var encoder = new PngBitmapEncoder();
                 encoder.Frames.Add(BitmapFrame.Create(bitmap));
-                using (var file = File.Create(@"obj\preview.png")) encoder.Save(file);
+                using (var file = File.Create(path)) encoder.Save(file);
             }
         }
     }

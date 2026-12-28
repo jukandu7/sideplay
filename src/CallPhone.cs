@@ -53,14 +53,14 @@ namespace Sideplay
                 var device = PhoneLineTransportDevice.FromId(found.Id);
                 // Windows wants access in this process before it accepts the release.
                 if (device?.IsRegistered() == true && await device.RequestAccessAsync() == DeviceAccessStatus.Allowed)
-                    device.UnregisterApp();
+                    CallLog.Run("release leftover", device.UnregisterApp);
             }
         }
 
         public bool Registered => device.IsRegistered();
         public async Task<DeviceAccessStatus> Request() => await device.RequestAccessAsync();
-        public void Register() => device.RegisterApp();
-        public void Unregister() => device.UnregisterApp();
+        public void Register() => CallLog.Run("register", device.RegisterApp);
+        public void Unregister() => CallLog.Run("unregister", device.UnregisterApp);
         public async Task<bool> Connect() => await device.ConnectAsync();
 
         public async Task<bool> FindLine()

@@ -10,7 +10,7 @@ using System.Windows.Markup;
 
 [assembly: AssemblyTitle("Sideplay")]
 [assembly: AssemblyDescription("Bluetooth audio receiver")]
-[assembly: AssemblyVersion("1.4.7.0")]
+[assembly: AssemblyVersion("1.4.8.0")]
 
 namespace Sideplay
 {
@@ -63,7 +63,10 @@ namespace Sideplay
             if (!removing && ShowRunning(args)) return 0;
             // Calls need the identity from the package entry. Without it, music works as usual.
             if (!removing && CallSetup.ShouldRelaunch(args, new CallSetup().Read()) && CallSetup.Relaunch(args)) return 0;
+            CallLog.Location = CallLog.Default;
+            CallLog.Write("start " + Assembly.GetExecutingAssembly().GetName().Version.ToString(3));
             var next = Run(args, removing, out bool wasConnected);
+            CallLog.Write("exit");
             if (next == AfterExit.Reopen) Reopen(wasConnected ? new[] { "--connect" } : new string[0]);
             else if (next == AfterExit.RemoveCalls) RemoveCalls(wasConnected);
             return 0;
@@ -107,7 +110,7 @@ namespace Sideplay
                     var window = LoadWindow();
                     if (CallSetup.HasIdentity()) TaskbarPin.Attach(window);
                     bool connectOnce = !startInTray && Array.Exists(args, arg => arg == "--connect");
-                    using (var panel = new PanelController(window, connectOnce: connectOnce, callProblem: problem, memory: new LastSession()))
+                    using (var panel = new PanelController(window, connectOnce: connectOnce, callProblem: problem, memory: new LastSession(), phoneFinder: new PhoneFinder()))
                     {
                         var registration = ThreadPool.RegisterWaitForSingleObject(show,
                             (state, timeout) => window.Dispatcher.InvokeAsync(panel.Restore), null, -1, false);

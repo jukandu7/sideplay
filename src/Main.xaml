@@ -163,6 +163,13 @@
       </DockPanel>
       <ComboBox Name="Phones" AutomationProperties.Name="Paired Bluetooth audio sources"
                 Template="{StaticResource DevicePicker}" Height="48" FontSize="15" DisplayMemberPath="Name"/>
+      <Button Name="NoPhones" Visibility="Collapsed" Background="#1A202E" Padding="14,0" Height="48" HorizontalContentAlignment="Stretch"
+              ToolTip="Look again" AutomationProperties.Name="No phone found. Look again">
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Right" Text="&#xE72C;" Style="{StaticResource Glyph}" FontSize="14"/>
+          <TextBlock Name="NoPhonesText" VerticalAlignment="Center" FontSize="15" Foreground="#F5F7FD" Text="No phone found"/>
+        </DockPanel>
+      </Button>
       <TextBlock Style="{StaticResource Label}" Margin="0,15,0,6" Text="Windows output"/>
       <Button Name="Sound" Background="#1A202E" Padding="14,0" Height="48" HorizontalContentAlignment="Stretch" ToolTip="Open Windows sound settings">
         <DockPanel>
