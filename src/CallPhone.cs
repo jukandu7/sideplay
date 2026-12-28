@@ -96,18 +96,26 @@ namespace Sideplay
             {
                 var status = call.Status;
                 bool live = status == PhoneCallStatus.Talking || status == PhoneCallStatus.Dialing;
-                if (!live && status != PhoneCallStatus.Held) continue;
+                if (!live && status != PhoneCallStatus.Held && status != PhoneCallStatus.Incoming) continue;
+                var audio = call.AudioDevice;
                 calls[call.CallId] = call;
-                infos.Add(new CallInfo(call.CallId, live, call.AudioDevice == PhoneCallAudioDevice.LocalDevice));
+                // A ringing call is not on this PC yet, whatever it reports.
+                infos.Add(new CallInfo(call.CallId, live, status != PhoneCallStatus.Incoming && audio == PhoneCallAudioDevice.LocalDevice,
+                    status == PhoneCallStatus.Talking, $"{status}, {audio}"));
             }
             known = calls;
             return infos.ToArray();
         }
 
-        public async Task Move(string call)
+        // Only moves the sound of a call that is dialing or talking. Never answers a ringing one.
+        public async Task<string> Move(string call)
         {
-            if (known.TryGetValue(call, out var found))
-                await found.ChangeAudioDeviceAsync(PhoneCallAudioDevice.LocalDevice);
+            if (!known.TryGetValue(call, out var found)) return "call gone";
+            var status = found.Status;
+            var before = found.AudioDevice;
+            if (status != PhoneCallStatus.Talking && status != PhoneCallStatus.Dialing) return "not asked, " + status;
+            var result = await found.ChangeAudioDeviceAsync(PhoneCallAudioDevice.LocalDevice);
+            return $"{result}, {status}, {before} -> {found.AudioDevice}";
         }
     }
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,7 +11,7 @@ using System.Windows.Markup;
 
 [assembly: AssemblyTitle("Sideplay")]
 [assembly: AssemblyDescription("Bluetooth audio receiver")]
-[assembly: AssemblyVersion("1.4.9.0")]
+[assembly: AssemblyVersion("1.4.10.0")]
 
 namespace Sideplay
 {
@@ -55,9 +56,27 @@ namespace Sideplay
             return true;
         }
 
+        // Windows starts the package entry for every call. Sideplay's own starts carry an argument.
+        internal static bool StartedByCall(string[] args, bool identity) =>
+            identity && !Array.Exists(args, arg => arg == CallSetup.PackagedArgument || arg == CallRemoval.Argument || arg == CallSetup.InstallArgument);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static string StartKind()
+        {
+            try { return Windows.ApplicationModel.AppInstance.GetActivatedEventArgs()?.Kind.ToString() ?? "unknown"; }
+            catch (Exception ex) { return "unreadable 0x" + ex.HResult.ToString("X8"); }
+        }
+
         [STAThread]
         static int Main(string[] args)
         {
+            // The running copy already handles the call, so the window stays as it is.
+            if (StartedByCall(args, CallSetup.HasIdentity()))
+            {
+                CallLog.Location = CallLog.Default;
+                CallLog.Write("started by Windows: " + StartKind());
+                return 0;
+            }
             if (args.Length == 2 && args[0] == CallSetup.InstallArgument) return CallSetup.InstallElevated(args[1]);
             bool removing = args.Length >= 2 && args[0] == CallRemoval.Argument;
             if (!removing && ShowRunning(args)) return 0;

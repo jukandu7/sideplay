@@ -25,7 +25,7 @@ Yes, for regular phone calls on Windows 11. Calls need a one-time setup. Music w
 
 1. If you use Microsoft’s **Phone Link**, turn off its **Calls** setting. Only one app can handle your phone’s calls.
 2. In Sideplay, expand **Call audio** and click **Set up calls**. Approve the Windows prompt, which needs an administrator account. Sideplay then reopens.
-3. Connect your phone. When **Ready for calls** appears, Sideplay asks Windows to play each call on your PC. If a call stays on your phone, choose your PC in the phone’s audio list. If you move a call back to your phone, Sideplay leaves it there.
+3. Connect your phone. When **Ready for calls** appears, Sideplay asks Windows to play each call on your PC, a few times if needed. If a call stays on your phone after about five seconds, choose your PC in the phone’s audio list. If you move a call back to your phone, Sideplay leaves it there.
 
 - Setup installs a small Windows package that points to the folder with **Sideplay.exe**. If you move the file, click **Set up calls** again. App updates in the same folder don’t need it.
 - **The call package is unsigned.** Microsoft intends unsigned packages for testing, so treat call support as experimental.

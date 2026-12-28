@@ -34,7 +34,7 @@ namespace Sideplay
         public void Unregister() => registered = false;
         public Task<bool> Connect() => Task.FromResult(!ConnectFails);
         public Task<bool> FindLine() => Task.FromResult(!NoLine);
-        public Task Move(string call) { Interlocked.Increment(ref Moves); return Task.CompletedTask; }
+        public Task<string> Move(string call) { Interlocked.Increment(ref Moves); return Task.FromResult("Simulated"); }
 
         public Task<CallInfo[]> Calls()
         {
@@ -64,12 +64,13 @@ namespace Sideplay
         {
             var ui = Dispatcher.CurrentDispatcher;
             return new CallLink(a => ui.InvokeAsync(a), id => Task.FromResult(open(id)), sweep,
-                TimeSpan.FromMilliseconds(150), TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(20));
+                TimeSpan.FromMilliseconds(150), TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(40));
         }
 
         internal static async Task Run()
         {
             CheckSetup();
+            CheckMover();
             await CheckCalls();
             await CheckFailures();
             await CheckPanel();
@@ -126,6 +127,41 @@ namespace Sideplay
             Console.WriteLine("Simulated setup states and relaunch guard passed.");
         }
 
+        private static void CheckMover()
+        {
+            var mover = new CallMover(TimeSpan.FromSeconds(1));
+            double clock = 0;
+            // The seconds at which the mover asks, checking every quarter second.
+            double[] Play(double seconds, CallInfo call)
+            {
+                var asked = new System.Collections.Generic.List<double>();
+                double from = clock;
+                for (; clock < from + seconds; clock += .25)
+                    if (mover.Due(call == null ? new CallInfo[0] : new[] { call }, TimeSpan.FromSeconds(clock)).Length > 0) asked.Add(clock - from);
+                return asked.ToArray();
+            }
+            CallInfo Info(string id, bool live, bool here, bool talking) => new CallInfo(id, live, here, talking);
+
+            Require(Play(20, Info("a", false, false, false)).Length == 0, "never ask while it rings");
+            Require(Play(10, Info("a", true, false, true)).SequenceEqual(new[] { 0, 1, 2, 3.5, 5 }), "ask when answered, a few times, then stop");
+            Require(Play(3, null).Length == 0, "ended");
+            Require(Play(20, Info("a", true, false, false)).SequenceEqual(new[] { 0.0 }), "ask once while dialing, also for a reused ID");
+            Require(Play(1.25, Info("a", true, false, true)).SequenceEqual(new[] { 0.0, 1 }), "ask again when it connects");
+            Require(Play(1, Info("a", true, true, true)).Length == 0 && Play(10, Info("a", true, false, true)).Length == 0, "never again after it was here");
+            Require(Play(1, null).Length == 0 && Play(5, Info("a", true, false, true)).Length == 0, "a short gap is not a new call");
+            Require(Play(10, Info("b", false, false, false)).Length == 0 && Play(1, Info("b", true, true, true)).Length == 0 &&
+                Play(6, Info("b", true, false, true)).Length == 0, "a call answered here is left alone");
+            mover.Due(Call("late"), TimeSpan.FromSeconds(clock));
+            Require(mover.Due(Call("late"), TimeSpan.FromSeconds(clock + 4)).Length == 1 && mover.Due(Call("late"), TimeSpan.FromSeconds(clock + 4.1)).Length == 0,
+                "one request after a slow check");
+
+            Require(Program.StartedByCall(new string[0], true), "a start by Windows for a call");
+            Require(!Program.StartedByCall(new string[0], false) && !Program.StartedByCall(new[] { CallSetup.PackagedArgument }, true) &&
+                !Program.StartedByCall(new[] { StartupSetting.TrayArgument, CallSetup.PackagedArgument }, true) &&
+                !Program.StartedByCall(new[] { CallRemoval.Argument, "1" }, true), "starts by the user");
+            Console.WriteLine("Simulated call requests, ringing, reused IDs and starts by a call passed.");
+        }
+
         private static async Task CheckCalls()
         {
             FakePhone first = new FakePhone { Registered = true }, second = new FakePhone();
@@ -139,15 +175,15 @@ namespace Sideplay
                 Require(sweptFirst && first.Registered && first.Registers == 1, "leftover registration is replaced");
 
                 first.Now = Call("1");
-                await Until(() => link.State == CallState.OnPhone && first.Moves == 1, "ask once");
-                await Task.Delay(80);
-                Require(first.Moves == 1, "one request per call");
+                await Until(() => link.State == CallState.OnPhone && first.Moves >= 2, "ask again");
+                int asked = first.Moves;
                 first.Now = Call("1", here: true);
                 await Until(() => link.State == CallState.Here, "on this PC");
+                asked = first.Moves;
                 first.Now = Call("1");
                 await Until(() => link.State == CallState.OnPhone, "moved back");
-                await Task.Delay(80);
-                Require(first.Moves == 1, "leave a call the user moved back");
+                await Task.Delay(260);
+                Require(first.Moves == asked, "leave a call the user moved back");
                 first.Now = new CallInfo[0];
                 await Until(() => link.State == CallState.Ready, "ended");
 
@@ -157,9 +193,9 @@ namespace Sideplay
                 await Until(() => link.State == CallState.OnPhone, "picked the phone");
                 first.Now = Call("3", live: false);
                 await Until(() => link.State == CallState.Ready, "held call");
-                Require(first.Moves == 1, "no request for a call that began here or is held");
+                Require(first.Moves == asked, "no request for a call that began here or is held");
                 first.Now = Call("4");
-                await Until(() => first.Moves == 2, "next call");
+                await Until(() => first.Moves > asked, "next call");
 
                 link.Follow("b");
                 await Until(() => link.State == CallState.Ready && second.Registered, "switched phone");

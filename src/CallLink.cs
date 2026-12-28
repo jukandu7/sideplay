@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,9 +11,17 @@ namespace Sideplay
 
     internal sealed class CallInfo
     {
-        internal readonly string Id;
-        internal readonly bool Live, Here;
-        internal CallInfo(string id, bool live, bool here) { Id = id; Live = live; Here = here; }
+        internal readonly string Id, Detail;
+        // Live is dialing or talking, never ringing or held.
+        internal readonly bool Live, Here, Talking;
+        internal CallInfo(string id, bool live, bool here, bool talking = true, string detail = null)
+        {
+            Id = id;
+            Live = live;
+            Here = here;
+            Talking = live && talking;
+            Detail = detail;
+        }
     }
 
     internal interface ICallPhone
@@ -25,7 +33,8 @@ namespace Sideplay
         Task<bool> Connect();
         Task<bool> FindLine();
         Task<CallInfo[]> Calls();
-        Task Move(string call);
+        // Returns how it went, for the log.
+        Task<string> Move(string call);
     }
 
     // Offers this PC for the connected phone's calls. Windows carries the sound and the
@@ -39,8 +48,9 @@ namespace Sideplay
         private readonly Action<Action> post;
         private readonly Func<string, Task<ICallPhone>> open;
         private readonly TimeSpan limit, interval, retry;
-        // Ids of calls already moved or seen on this PC. The user's later choice stands.
-        private readonly HashSet<string> settled = new HashSet<string>();
+        private readonly CallMover mover;
+        private readonly Stopwatch clock = Stopwatch.StartNew();
+        private Task moving = Task.CompletedTask;
         private CancellationTokenSource session;
         private Task work;
         private string source;
@@ -51,13 +61,14 @@ namespace Sideplay
         internal string Problem { get; private set; }
 
         internal CallLink(Action<Action> post, Func<string, Task<ICallPhone>> open, Func<Task> sweep = null,
-                          TimeSpan? limit = null, TimeSpan? interval = null, TimeSpan? retry = null)
+                          TimeSpan? limit = null, TimeSpan? interval = null, TimeSpan? retry = null, TimeSpan? pace = null)
         {
             this.post = post;
             this.open = open;
             this.limit = limit ?? TimeSpan.FromSeconds(8);
-            this.interval = interval ?? TimeSpan.FromSeconds(.5);
+            this.interval = interval ?? TimeSpan.FromSeconds(.25);
             this.retry = retry ?? TimeSpan.FromSeconds(5);
+            mover = new CallMover(pace ?? TimeSpan.FromSeconds(1));
             // Release anything an earlier crash left registered before starting.
             work = sweep == null ? Task.CompletedTask : Task.Run(sweep);
         }
@@ -170,15 +181,23 @@ namespace Sideplay
                     continue;
                 }
                 token.ThrowIfCancellationRequested();
-                foreach (var call in calls)
-                {
-                    if (call.Here) settled.Add(call.Id);
-                    else if (call.Live && settled.Add(call.Id)) Quietly(Task.Run(() => phone.Move(call.Id)));
-                }
+                foreach (var call in mover.Due(calls, clock.Elapsed)) Move(phone, call);
                 Report(current, calls.Any(c => c.Here) ? CallState.Here :
                     calls.Any(c => c.Live) ? CallState.OnPhone : CallState.Ready);
                 await Task.Delay(interval, token);
             }
+        }
+
+        // One request at a time. A slow one never holds up the next check.
+        private void Move(ICallPhone phone, CallInfo call)
+        {
+            string step = "call request at " + mover.Age(call.Id, clock.Elapsed);
+            if (!moving.IsCompleted) { CallLog.Write(step + " skipped"); return; }
+            moving = Task.Run(async () =>
+            {
+                try { CallLog.Write($"{step}: {await Within(phone.Move(call.Id), CancellationToken.None)}"); }
+                catch (Exception ex) { CallLog.Write(step + " failed", ex); }
+            });
         }
 
         private static void Quietly(Task task) => task.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);

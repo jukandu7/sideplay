@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading;
 
 namespace Sideplay
 {
@@ -23,10 +24,18 @@ namespace Sideplay
             try
             {
                 lock (gate)
+                // A second copy, started by Windows for a call, writes here too.
+                using (var other = new Mutex(false, @"Local\Sideplay.Steps.209C7FF8"))
                 {
-                    Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Location));
-                    var lines = File.Exists(Location) ? File.ReadAllLines(Location) : new string[0];
-                    File.WriteAllLines(Location, lines.Skip(Math.Max(0, lines.Length - Most + 1)).Concat(new[] { line }));
+                    try { if (!other.WaitOne(500)) return; }
+                    catch (AbandonedMutexException) { }
+                    try
+                    {
+                        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Location));
+                        var lines = File.Exists(Location) ? File.ReadAllLines(Location) : new string[0];
+                        File.WriteAllLines(Location, lines.Skip(Math.Max(0, lines.Length - Most + 1)).Concat(new[] { line }));
+                    }
+                    finally { other.ReleaseMutex(); }
                 }
             }
             catch (Exception) { /* The log never gets in the way. */ }
