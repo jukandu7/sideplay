@@ -192,12 +192,16 @@
             <DockPanel>
               <TextBlock Name="CallChevron" DockPanel.Dock="Right" Style="{StaticResource Glyph}"
                          Foreground="{StaticResource Muted}" Text="&#xE70D;" FontSize="13"/>
+              <TextBlock Name="CallSummary" DockPanel.Dock="Right" Margin="8,0,12,0"
+                         AutomationProperties.LiveSetting="Polite" FontSize="12" FontWeight="Normal"/>
               <TextBlock Style="{StaticResource Glyph}" Text="&#xE717;" FontSize="15" Margin="0,0,10,0"/>
               <TextBlock Text="Call audio" Foreground="#F5F7FD"/>
               <TextBlock Text="Beta" Foreground="{StaticResource Muted}" FontWeight="Normal" Margin="8,0,0,0"/>
             </DockPanel>
           </Button>
           <StackPanel Name="CallDetails" Visibility="Collapsed" Margin="14,0,14,13">
+            <CheckBox Name="UseCallMic" Content="Use mic when connected" Foreground="#F5F7FD"
+                      FontSize="13" Cursor="Hand" Margin="0,4,0,10"/>
             <DockPanel Margin="0,0,0,5">
               <Button Name="RefreshMics" DockPanel.Dock="Right" Margin="0,0,-7,0" Padding="8,4"
                       AutomationProperties.Name="Refresh microphones" ToolTip="Refresh microphones">
@@ -207,10 +211,8 @@
             </DockPanel>
             <ComboBox Name="CallMic" AutomationProperties.Name="Call microphone" Height="38" FontSize="13"
                       Template="{StaticResource DevicePicker}" DisplayMemberPath="Name" Margin="0,0,0,8"/>
-            <TextBlock Name="CallDevices" Foreground="#F5F7FD" TextWrapping="Wrap" FontSize="13" LineHeight="19"/>
             <TextBlock Name="CallStatus" Foreground="#CFD7E9" TextWrapping="Wrap" FontSize="13"
-                       LineHeight="18" Margin="0,5,0,10" AutomationProperties.LiveSetting="Polite"/>
-            <Button Name="CallAction" Background="#29354A" IsEnabled="False" Content="Check again" Height="38"/>
+                       LineHeight="18" AutomationProperties.LiveSetting="Polite"/>
           </StackPanel>
         </StackPanel>
       </Border>

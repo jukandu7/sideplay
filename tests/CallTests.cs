@@ -108,6 +108,8 @@ namespace Sideplay
             var other = new Microphone("other-id", "USB mic");
             var choices = new[] { system, usb, other };
             string opened = null;
+            int starts = 0, workers = 0;
+            bool overlap = false;
             Task<CallRoute> Find(string phone, string mic) => Task.FromResult(new CallRoute(
                 route.PhoneInput, route.PhoneOutput, mic == "" ? route.Mic : mic, route.Output, "Mic", "Headphones"));
             for (int attempt = 0; attempt < 2; attempt++)
@@ -120,25 +122,32 @@ namespace Sideplay
                 void Click(string id) => ((Button)window.FindName(id)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 using (var panel = new CallPanel(window, () => { }, Find, (path, token, started) =>
                     {
+                        if (Interlocked.Increment(ref workers) != 1) overlap = true;
                         opened = path.Mic;
+                        Interlocked.Increment(ref starts);
                         started();
                         token.WaitHandle.WaitOne(5000);
+                        Interlocked.Decrement(ref workers);
                     }, () => Task.FromResult(choices), key))
                 {
                     window.Show();
-                    panel.Select("phone");
+                    panel.Update("phone", false);
                     Click("CallOptions");
                     if (attempt == 0)
                     {
                         Require(picker.SelectedItem == system, "follow default initially");
                         picker.SelectedItem = usb;
                         Require(opened == null, "selection does not open mic");
-                        Click("CallAction");
-                        await Until(() => window.Title.Contains("mic on"));
-                        Require(opened == usb.Id && !picker.IsEnabled, "use chosen mic and lock while forwarding");
-                        Click("CallAction");
+                        panel.Update("phone", true);
+                        await Until(() => panel.Live);
+                        Require(opened == usb.Id && picker.IsEnabled, "use chosen mic");
+                        picker.SelectedItem = other;
+                        await Until(() => starts == 2 && panel.Live);
+                        Require(opened == other.Id && !overlap, "live mic switch releases previous device");
+                        picker.SelectedItem = usb;
+                        await Until(() => starts == 3 && panel.Live);
+                        panel.Update("phone", false);
                         await Until(() => !panel.Busy);
-                        Require(picker.IsEnabled && picker.SelectedItem == usb, "unlock on stop");
                         choices = new[] { system, other, usb };
                     }
                     else
@@ -147,71 +156,94 @@ namespace Sideplay
                         choices = new[] { system, other };
                         Click("RefreshMics");
                         Require(picker.SelectedItem == null, "missing mic never falls back by name or default");
-                        Click("CallAction");
-                        Require(!panel.Busy, "no start without a selected microphone");
+                        panel.Update("phone", true);
+                        Require(!panel.Busy && starts == 3, "no start with missing microphone");
                         picker.SelectedItem = system;
-                        Click("CallAction");
-                        await Until(() => window.Title.Contains("mic on"));
+                        await Until(() => panel.Live);
                         Require(opened == route.Mic, "return to default");
-                        panel.Stop();
+                        panel.Update("phone", false);
                         await Until(() => !panel.Busy);
                     }
                     window.Close();
                 }
             }
-            Console.WriteLine("Mic selection, persistence, unplug, default and stop passed.");
+            Console.WriteLine("Mic selection, persistence, unplug, live switching and stop passed.");
         }
 
         private static async Task CheckControls(string key)
         {
             var route = CheckMatching();
             CheckPackets();
-            var next = route;
-            int starts = 0;
             var window = Program.LoadWindow();
             var title = window.Title;
             window.Opacity = 0;
             window.ShowInTaskbar = false;
             window.ShowActivated = false;
-            var action = (Button)window.FindName("CallAction");
-            void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            using (var panel = new CallPanel(window, () => { }, (id, mic) => Task.FromResult(next),
-                (path, token, started) =>
-                {
-                    Interlocked.Increment(ref starts);
-                    started();
-                    token.WaitHandle.WaitOne(5000);
-                }, () => Task.FromResult(new[] { new Microphone("", "Default") }), key))
+            int starts = 0;
+            bool available = true;
+            var gate = new TaskCompletionSource<CallRoute>();
+            Task<CallRoute> Find(string phone, string mic)
+            {
+                if (!available) throw new InvalidOperationException(CallRoute.Unavailable);
+                return phone == "pending" ? gate.Task : Task.FromResult(route);
+            }
+            CallPanel Create(Window w) => new CallPanel(w, () => { }, Find, (path, token, started) =>
+            {
+                Interlocked.Increment(ref starts);
+                started();
+                token.WaitHandle.WaitOne(5000);
+            }, () => Task.FromResult(new[] { new Microphone("", "Default") }), key);
+
+            using (var panel = Create(window))
             {
                 window.Show();
-                panel.Select("phone");
-                Click((Button)window.FindName("CallOptions"));
-                Require(starts == 0 && action.IsEnabled && !panel.Busy, "preview never starts mic");
-                next = new CallRoute(route.PhoneInput, route.PhoneOutput, "new mic", route.Output, "Mic", "Headphones");
-                Click(action);
-                Require(starts == 0 && !panel.Busy, "block substituted mic");
-                next = route;
-                Click(action);
-                Click(action);
-                await Until(() => window.Title.Contains("mic on"));
-                Require(panel.Busy && starts == 1, "explicit start only");
-                Click(action);
+                panel.Update("phone", false);
+                Require(panel.Enabled && !panel.Busy && starts == 0, "on by default but idle before Connect");
+                panel.Update("pending", true);
+                panel.Update("pending", false);
+                gate.SetResult(route);
                 await Until(() => !panel.Busy);
-                Require(window.Title == title, "stop clears mic indicator");
-                Click(action);
-                await Until(() => starts == 2);
+                Require(starts == 0, "ignore stale setup after disconnect");
+                panel.Update("phone", true);
+                await Until(() => panel.Live);
+                Require(window.Title.Contains("mic on"), "visible mic state");
+                panel.Update("phone", true);
+                panel.RetryIfNeeded();
                 window.Hide();
-                await Until(() => !panel.Busy);
                 window.Show();
-                Require(starts == 2 && window.Title == title, "hide stops mic and restore never resumes");
-                Click(action);
-                await Until(() => starts == 3);
-                panel.Select("another phone");
+                Require(panel.Live && starts == 1, "keep one mic session through tray and repaint");
+                panel.Update("phone", false);
                 await Until(() => !panel.Busy);
-                Require(starts == 3, "changing phones stops forwarding");
+                Require(window.Title == title, "stop on drop");
+                available = false;
+                panel.Update("phone", true);
+                Require(!panel.Busy && starts == 1, "media still works without hands-free audio");
+                available = true;
+                panel.RetryIfNeeded();
+                await Until(() => panel.Live);
+                Require(starts == 2, "start once when hands-free audio becomes available");
+                panel.SetEnabled(false);
+                await Until(() => !panel.Busy);
+                panel.Update("phone", false);
+                panel.Update("phone", true);
+                panel.RetryIfNeeded();
+                Require(starts == 2 && !panel.Busy, "turning off survives reconnect");
                 window.Close();
             }
-            Console.WriteLine("Call route isolation, packet copying, silence, opt-in, stop, hide and device changes passed.");
+
+            var other = Program.LoadWindow();
+            using (var panel = Create(other))
+            {
+                panel.Update("phone", true);
+                Require(!panel.Enabled && !panel.Busy && starts == 2, "opt-out persists across launches");
+                panel.SetEnabled(true);
+                await Until(() => panel.Live);
+                Require(starts == 3, "re-enable without reconnect");
+                panel.Update("phone", false);
+                await Until(() => !panel.Busy);
+                other.Close();
+            }
+            Console.WriteLine("Default call audio, cancellation, tray, dropped links and saved opt-out passed.");
         }
     }
 }

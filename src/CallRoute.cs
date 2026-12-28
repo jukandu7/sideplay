@@ -29,9 +29,6 @@ namespace Sideplay
             OutputName = outputName;
         }
 
-        internal bool Matches(CallRoute other) => other != null && PhoneInput == other.PhoneInput &&
-            PhoneOutput == other.PhoneOutput && Mic == other.Mic && Output == other.Output;
-
         internal sealed class Endpoint
         {
             internal string Id, ParentId;
@@ -63,7 +60,7 @@ namespace Sideplay
             if (input == null || render == null) throw new InvalidOperationException(Unavailable);
             if (mic?.Id == null || output?.Id == null || mic.Group == phone || output.Group == phone ||
                 mic.Id == input.Id || output.Id == render.Id || mic.Id == output.Id)
-                throw new InvalidOperationException("Choose a PC microphone and headphones in Windows sound settings.");
+                throw new InvalidOperationException("Choose a PC microphone in Sideplay and headphones in Windows sound settings.");
             return new CallRoute(input.Id, render.Id, mic.Id, output.Id, micName, outputName);
         }
 

@@ -58,7 +58,11 @@ namespace Sideplay
             receiver = playbackReceiver ?? new Receiver(Post, id => new Playback(id));
             calls = new CallPanel(window, Paint, preferencesKey: preferencesKey);
             wave.SignalChanged += Paint;
-            linkCheck.Tick += (s, e) => receiver.VerifyLink();
+            linkCheck.Tick += (s, e) =>
+            {
+                receiver.VerifyLink();
+                calls.RetryIfNeeded();
+            };
             receiver.Updated += message => { notice = message; Paint(); };
             action.Click += (s, e) => Toggle();
             phones.SelectionChanged += (s, e) => { notice = null; Paint(); };
@@ -87,7 +91,7 @@ namespace Sideplay
             menu.Items.Add("Show Sideplay", null, (s, e) => Post(Restore));
             trayAction = new Forms.ToolStripMenuItem("Connect", null, (s, e) => Post(Toggle));
             menu.Items.Add(trayAction);
-            trayStopCall = new Forms.ToolStripMenuItem("Stop call audio", null, (s, e) => Post(calls.Stop));
+            trayStopCall = new Forms.ToolStripMenuItem("Turn off call mic", null, (s, e) => Post(() => calls.SetEnabled(false)));
             trayStopCall.Visible = false;
             menu.Items.Add(trayStopCall);
             menu.Items.Add(new Forms.ToolStripSeparator());
@@ -234,20 +238,16 @@ namespace Sideplay
 
         private void Toggle()
         {
-            if (receiver.Busy)
-            {
-                calls.Stop();
-                receiver.Stop();
-            }
+            if (receiver.Busy) receiver.Stop();
             else if (Phone != null && !scanning) receiver.Connect(Phone.Id);
         }
 
         private void Paint()
         {
             if (disposed) return;
-            calls.Select(Phone?.Id);
             bool idle = !receiver.Busy;
             bool connected = receiver.State == Phase.Connected;
+            calls.Update(Phone?.Id, connected);
             linkCheck.IsEnabled = connected;
             wave.SetSource(connected ? Phone?.Id : null);
             bool silent = connected && wave.State == SignalState.Silent;
@@ -278,9 +278,9 @@ namespace Sideplay
             action.Foreground = idle ? new SolidColorBrush(Color.FromRgb(12, 38, 44)) : Brushes.White;
             if (tray != null)
             {
-                trayStopCall.Visible = calls.Busy;
-                tray.Text = calls.Busy ? "Sideplay · Call audio · " + state : "Sideplay · " + state;
-                trayAction.Text = (string)action.Content;
+                trayStopCall.Visible = calls.Enabled;
+                tray.Text = calls.Live ? "Sideplay · Mic on · " + state : "Sideplay · " + state;
+                trayAction.Text = idle && calls.Enabled ? "Connect with mic" : (string)action.Content;
                 trayAction.Enabled = action.IsEnabled;
             }
         }
