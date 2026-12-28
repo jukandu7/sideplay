@@ -157,7 +157,7 @@ namespace Sideplay
                 _ = Attach(revision);
         }
 
-        private async System.Threading.Tasks.Task Attach(int request)
+        private async System.Threading.Tasks.Task Attach(int request, PhoneMeter previous = null)
         {
             PhoneMeter candidate = null;
             try { candidate = await PhoneMeter.Find(sourceId); }
@@ -166,9 +166,23 @@ namespace Sideplay
                 // An endpoint can disappear while Windows is opening or closing it.
                 Debug.WriteLine("Phone meter unavailable: " + ex.Message);
             }
-            if (request != revision)
+            if (request != revision || meter != previous)
             {
                 candidate?.Dispose();
+                return;
+            }
+            if (previous != null)
+            {
+                // Replace only the meter, once per quiet or frozen period. Keep
+                // the signal history so a held value cannot restart the animation.
+                if (candidate == null) return;
+                if (monitor.State == SignalState.Receiving)
+                {
+                    candidate.Dispose();
+                    return;
+                }
+                meter = candidate;
+                previous.Dispose();
                 return;
             }
             meter = candidate;
@@ -197,7 +211,12 @@ namespace Sideplay
                 bool changed = monitor.Observe(peak, now);
                 float level = monitor.State == SignalState.Unchanged ? 0 : peak;
                 if (history.Push(level)) signal.Data = history.Draw(now.TotalSeconds);
-                if (changed) SignalChanged?.Invoke();
+                if (changed)
+                {
+                    if (monitor.State == SignalState.Silent || monitor.State == SignalState.Unchanged)
+                        _ = Attach(revision, meter);
+                    SignalChanged?.Invoke();
+                }
             }
             catch (COMException)
             {

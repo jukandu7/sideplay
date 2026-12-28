@@ -106,11 +106,23 @@ namespace Sideplay
             if (!token.IsCancellationRequested) Lost(failure, earlyClose);
         }
 
-        private void CheckState(IPlayback device)
+        // Poll as a fallback for missed StateChanged events, including in the tray.
+        internal void VerifyLink() => CheckState(current, polling: true);
+
+        private void CheckState(IPlayback device, bool polling = false)
         {
             if (State != Phase.Connected || current != device) return;
             try { if (device.Open) return; }
-            catch (Exception) { /* The Bluetooth stack may have released the device. */ }
+            catch (Exception ex)
+            {
+                // A state change may signal a released device. A failed poll
+                // alone does not establish that the connection was closed.
+                if (polling)
+                {
+                    Debug.WriteLine("Bluetooth state unavailable: " + ex.Message);
+                    return;
+                }
+            }
             Lost("The Bluetooth audio connection dropped.");
         }
 
@@ -136,14 +148,6 @@ namespace Sideplay
             try { await delay(TimeSpan.FromSeconds(seconds), token); }
             catch (OperationCanceledException) { return; }
             if (!token.IsCancellationRequested) await Attempt(token);
-        }
-
-        public void ResetAudio()
-        {
-            if (State != Phase.Connected) return;
-            string id = source;
-            Stop();
-            Connect(id); // Reuse the normal teardown delay, verification and cancellation.
         }
 
         public void Stop(string reason = null)

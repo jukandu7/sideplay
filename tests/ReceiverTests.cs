@@ -16,11 +16,20 @@ namespace Sideplay
             public event Action Changed;
             private bool open;
             public int StateReads;
-            public bool Open { get { StateReads++; return open; } }
+            internal bool FailRead;
+            public bool Open
+            {
+                get
+                {
+                    StateReads++;
+                    if (FailRead) throw new InvalidOperationException("Transient read failure");
+                    return open;
+                }
+            }
             public Task<string> Start() => Result.Task;
             public void Dispose() => Disposed = true;
             internal void Succeed() { open = true; Result.SetResult(null); }
-            internal void Drop() { open = false; Changed?.Invoke(); }
+            internal void Drop(bool notify = true) { open = false; if (notify) Changed?.Invoke(); }
         }
 
         private static void Require(bool condition, string label)
@@ -168,7 +177,7 @@ namespace Sideplay
             Require(signal.Observe(.08f, TimeSpan.FromSeconds(22)) && signal.State == SignalState.Receiving, "meter moves again");
 
             var window = Program.LoadWindow();
-            var reset = (Button)window.FindName("ResetAudio");
+            var action = (Button)window.FindName("Action");
             var phone = new PlaybackSource("ios", "iPhone");
             Fake device = null;
             int attempts = 0;
@@ -184,19 +193,33 @@ namespace Sideplay
             {
                 panel.ShowSources(new[] { phone });
                 Require(receiver.State == Phase.Connected && attempts == 1, "explicit single phone connection");
+                receiver.Reconnect = true;
                 var original = device;
-                Require(reset.Visibility == Visibility.Visible, "reset available while connected");
-                reset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Require(original.Disposed && attempts == 2 && receiver.State == Phase.Connected, "reset reopens once");
+                receiver.VerifyLink();
+                device.FailRead = true;
+                receiver.VerifyLink();
+                device.FailRead = false;
+                Require(attempts == 1 && !device.Disposed, "keep an open or unconfirmed link");
+                original.Drop(notify: false);
+                receiver.VerifyLink();
+                Require(original.Disposed && attempts == 2 && receiver.State == Phase.Connected, "recover missed closure");
                 original.Drop();
-                Require(!device.Disposed && receiver.State == Phase.Connected, "ignore stale drop after reset");
-                receiver.Stop();
-                receiver.ResetAudio();
+                receiver.VerifyLink();
+                Require(!device.Disposed && attempts == 2, "ignore stale drop after recovery");
+                receiver.Reconnect = false;
+                device.Drop(notify: false);
+                receiver.VerifyLink();
+                Require(device.Disposed && !receiver.Busy && attempts == 2, "respect disabled reconnect");
+                action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Require(receiver.State == Phase.Connected && attempts == 3, "manual connect");
+                receiver.Reconnect = true;
+                action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                receiver.VerifyLink();
                 panel.ShowSources(new[] { phone });
-                Require(reset.Visibility == Visibility.Collapsed && !receiver.Busy && attempts == 2, "stay disconnected");
+                Require(!receiver.Busy && attempts == 3, "manual disconnect stays disconnected");
                 panel.Exit();
             }
-            Console.WriteLine("Phone signal, pause and manual audio reset passed.");
+            Console.WriteLine("Phone signal, pause, missed disconnects and manual controls passed.");
         }
 
         private static async Task CheckPhonePicker()

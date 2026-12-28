@@ -32,7 +32,9 @@ To switch phones, click **Disconnect**, select the other phone, then click **Con
 
 **Connected** means Windows opened the Bluetooth link. While the window is visible and a phone meter is available, **Receiving audio** means a signal is reaching Windows. **No signal** appears after four seconds of silence, including when playback is paused. If Windows reports an identical nonzero level for eight seconds, Sideplay shows **Connected** and lets the wave settle until the reading changes. A steady tone and a frozen meter can look alike.
 
-If media is playing but the wave stays flat, check the phone’s playback destination. If the PC is already selected, choose **Reset audio** in the app or tray menu to reopen the same phone’s media connection. This can briefly send audio back to the phone. If the wave is moving, check the Windows volume mixer and the output named in Sideplay.
+When the meter falls silent or freezes, Sideplay checks for a fresh meter once without interrupting playback. Silence alone never triggers a reconnect. Every five seconds, even in the tray, Sideplay checks whether Windows has closed the Bluetooth link. If a disconnect notification was missed, **Reconnect if dropped** still applies.
+
+If media is playing but the wave stays flat, check the phone’s playback destination. If the PC is already selected, click **Disconnect**, then **Connect**. This can briefly send audio back to the phone. If the wave is moving, check the Windows volume mixer and the output named in Sideplay.
 
 Normal launches start disconnected. To request a one-time connection from a shortcut, launch `Sideplay.exe --connect` with the app fully closed. This only connects if Windows lists exactly one compatible source. Starting in the tray ignores this option.
 
