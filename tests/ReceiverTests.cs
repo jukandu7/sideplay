@@ -82,6 +82,7 @@ namespace Sideplay
             Console.WriteLine("Simulated Bluetooth state tests passed.");
             await CheckQuickReconnect();
             await CheckRestore();
+            await CheckLastSession();
             CheckSilentLink();
             await CheckPhonePicker();
             await CheckClosing();
@@ -194,7 +195,7 @@ namespace Sideplay
                 await Dispatcher.Yield();
             }
 
-            // Success on a later try, with Reconnect if dropped off.
+            // Success on a later try, with reconnecting off.
             receiver.Connect("phone", restore: true);
             await Fail();
             Require(receiver.State == Phase.Waiting && receiver.Restoring && device.Disposed && last == "Connecting to your phone…", "wait after a failed restore");
@@ -262,6 +263,86 @@ namespace Sideplay
                 panel.Exit();
             }
             Console.WriteLine("Restoring after a restart: later success, giving up, cancel and no overlap passed.");
+        }
+
+        // Each pass through the panel stands for one start of Sideplay.
+        private static async Task CheckLastSession()
+        {
+            string key = @"Software\SideplayTest-" + Guid.NewGuid().ToString("N");
+            var a = new PlaybackSource("a", "Galaxy");
+            var b = new PlaybackSource("b", "iPhone");
+            string opened = null;
+            Fake device = null;
+            async Task Start(Func<PanelController, Receiver, Button, ComboBox, Task> use, bool connectOnce = false, bool refuse = false)
+            {
+                opened = null;
+                var window = Program.LoadWindow();
+                var receiver = new Receiver(act => act(), id =>
+                {
+                    opened = id;
+                    device = new Fake();
+                    if (refuse) device.Result.SetResult("Refused"); else device.Succeed();
+                    return device;
+                }, NoWait);
+                using (var panel = new PanelController(window, false, receiver, connectOnce: connectOnce, memory: new LastSession(key)))
+                {
+                    await use(panel, receiver, (Button)window.FindName("Action"), (ComboBox)window.FindName("Phones"));
+                    panel.Exit();
+                }
+            }
+            void Click(Button action) => action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            try
+            {
+                await Start(async (panel, receiver, action, phones) =>
+                {
+                    panel.ShowSources(new[] { a, b });
+                    Require(opened == null, "nothing to restore on the first start");
+                    phones.SelectedItem = b;
+                    Click(action);
+                    await Dispatcher.Yield();
+                    Require(receiver.State == Phase.Connected && new LastSession(key).Connected, "remember the connection at once");
+                    device.Drop();
+                    await Dispatcher.Yield();
+                    Require(receiver.State == Phase.Connected && opened == "b", "a drop reconnects without any setting");
+                });
+                await Start(async (panel, receiver, action, phones) =>
+                {
+                    panel.ShowSources(new[] { a });
+                    Require(opened == null && !receiver.Busy, "a missing phone connects to nothing else");
+                    panel.ShowSources(new[] { a, b });
+                    await Dispatcher.Yield();
+                    Require(opened == "b" && phones.SelectedItem == b && receiver.State == Phase.Connected, "restore the last phone among several");
+                });
+                await Start(async (panel, receiver, action, phones) =>
+                {
+                    panel.ShowSources(new[] { a, b });
+                    for (int i = 0; i < 20 && receiver.Busy; i++) await Dispatcher.Yield();
+                    Require(!receiver.Busy && opened == "b", "a failed restore ends");
+                    panel.ShowSources(new[] { a, b });
+                    Require(!receiver.Busy && new LastSession(key).Connected, "and does not start over until the next start");
+                }, refuse: true);
+                await Start(async (panel, receiver, action, phones) =>
+                {
+                    panel.ShowSources(new[] { a, b });
+                    await Dispatcher.Yield();
+                    Click(action);
+                    Require(!receiver.Busy && !new LastSession(key).Connected, "remember Disconnect");
+                });
+                await Start((panel, receiver, action, phones) =>
+                {
+                    panel.ShowSources(new[] { a, b });
+                    Require(opened == null && phones.SelectedItem == b, "stay disconnected with the last phone selected");
+                    return Task.CompletedTask;
+                });
+                await Start((panel, receiver, action, phones) =>
+                {
+                    panel.ShowSources(new[] { a, b });
+                    Require(opened == "b", "a restart with --connect uses the last phone");
+                    return Task.CompletedTask;
+                }, connectOnce: true);
+            }
+            finally { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(key, false); }
+            Console.WriteLine("Simulated last phone, restore on start, missing phone and remembered Disconnect passed.");
         }
 
         private static void CheckSilentLink()

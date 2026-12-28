@@ -167,38 +167,22 @@ namespace Sideplay
 
         static void CheckReconnectPreference()
         {
-            string testKey = @"Software\SideplayTest-" + Guid.NewGuid().ToString("N");
-            try
+            var window = Program.LoadWindow();
+            var receiver = new Receiver(a => a(), id => throw new Exception("Unexpected connection"));
+            using (var panel = new PanelController(window, false, receiver))
             {
-                // Three independent launches with the same per-user preference.
-                bool expected = false;
-                foreach (bool? change in new bool?[] { true, false, null })
-                {
-                    var window = Program.LoadWindow();
-                    var receiver = new Receiver(a => a(), id => throw new Exception("Unexpected connection"));
-                    using (var panel = new PanelController(window, false, receiver, preferencesKey: testKey))
-                    {
-                        var retry = (CheckBox)window.FindName("Retry");
-                        if (retry.IsChecked != expected || receiver.Reconnect != expected || receiver.Busy)
-                            throw new Exception("Reconnect was not restored correctly on launch.");
-                        if (change.HasValue)
-                        {
-                            expected = change.Value;
-                            retry.IsChecked = change.Value;
-                            retry.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
-                            using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(testKey))
-                            {
-                                if (receiver.Reconnect != change.Value ||
-                                    !Equals(key?.GetValue("ReconnectIfDropped"), change.Value ? 1 : 0))
-                                    throw new Exception("Reconnect was not saved immediately.");
-                            }
-                        }
-                        panel.Exit();
-                    }
-                }
+                if (!receiver.Reconnect || receiver.Busy || window.FindName("Retry") != null)
+                    throw new Exception("Reconnecting should be automatic, without connecting on its own.");
+                panel.Exit();
             }
-            finally { Microsoft.Win32.Registry.CurrentUser.DeleteSubKey(testKey, false); }
-            Console.WriteLine("Reconnect preference persisted on and off across panel restarts.");
+            // The phone's own name wins. Anything missing falls back to the audio source's name.
+            var phone = Guid.NewGuid();
+            var names = new System.Collections.Generic.Dictionary<Guid, string> { [phone] = "Sam’s phone", [Guid.Empty] = "Wrong" };
+            if (Bluetooth.PickName(phone, "iPhone", names) != "Sam’s phone" || Bluetooth.PickName(Guid.NewGuid(), "iPhone", names) != "iPhone" ||
+                Bluetooth.PickName(Guid.Empty, "iPhone", names) != "iPhone") throw new Exception("Wrong phone name.");
+            names[phone] = " ";
+            if (Bluetooth.PickName(phone, "iPhone", names) != "iPhone") throw new Exception("An empty name should fall back.");
+            Console.WriteLine("Automatic reconnect and phone names passed.");
         }
 
         static void CheckStartup()
@@ -206,7 +190,8 @@ namespace Sideplay
             // Exercise the checkbox against a disposable key outside Windows startup settings.
             string testKey = @"Software\SideplayTest-" + Guid.NewGuid().ToString("N");
             const string path = @"C:\Sample Apps\Sideplay.exe";
-            var startup = new StartupSetting(testKey, path);
+            string off = testKey + @"\Approved";
+            var startup = new StartupSetting(testKey, path, off);
             try
             {
                 var window = Program.LoadWindow();
@@ -225,17 +210,28 @@ namespace Sideplay
                 }
 
                 var secondWindow = Program.LoadWindow();
-                using (var panel = new PanelController(secondWindow, false, startupSetting: new StartupSetting(testKey, path)))
+                using (var panel = new PanelController(secondWindow, false, startupSetting: new StartupSetting(testKey, path, off)))
                 {
                     var toggle = (CheckBox)secondWindow.FindName("StartWithWindows");
                     if (toggle.IsChecked != true) throw new Exception("Startup preference did not persist.");
                     toggle.IsChecked = false;
                     toggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
                     if (startup.Enabled) throw new Exception("Startup entry was not removed.");
+                    // Turned off in Task Manager, then ticked again here.
+                    startup.Enabled = true;
+                    using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(off))
+                    {
+                        key.SetValue("Sideplay", new byte[] { 2, 0, 0, 0 });
+                        if (!startup.Enabled) throw new Exception("An approved entry is on.");
+                        key.SetValue("Sideplay", new byte[] { 3, 0, 0, 0 });
+                        if (startup.Enabled) throw new Exception("An entry turned off in Windows should show as off.");
+                    }
+                    startup.Enabled = true;
+                    if (!startup.Enabled) throw new Exception("Ticking the box should turn the entry on for real.");
                     panel.Exit();
                 }
             }
-            finally { Microsoft.Win32.Registry.CurrentUser.DeleteSubKey(testKey, false); }
+            finally { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(testKey, false); }
             Console.WriteLine("Startup checkbox, quoted path, persistence and opt-out passed.");
         }
 

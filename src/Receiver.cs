@@ -22,6 +22,7 @@ namespace Sideplay
         private static readonly TimeSpan ReopenGap = TimeSpan.FromSeconds(2);
         private static readonly TimeSpan Confirmation = TimeSpan.FromSeconds(1);
         private string source;
+        internal string Source => source;
         private int retries;
         // Right after a restart, Windows can refuse the phone's audio for a few seconds.
         private static readonly int[] RestoreGaps = { 2, 4, 8, 12 };

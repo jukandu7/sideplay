@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using Microsoft.Win32;
 using Windows.Media.Devices;
 using Forms = System.Windows.Forms;
 
@@ -33,7 +32,12 @@ namespace Sideplay
         private readonly Forms.ToolStripMenuItem trayAction;
         private readonly System.Windows.Threading.DispatcherTimer linkCheck =
             new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
-        private bool connectOnFirstScan;
+        private readonly LastSession memory;
+        // Bluetooth can need a while after sign-in before Windows lists the phone.
+        private readonly System.Windows.Threading.DispatcherTimer rescan =
+            new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        private bool restore;
+        private int rescans = 6;
         private readonly System.Drawing.Icon icon;
         private bool scanning;
         private bool refreshAfterPairing;
@@ -47,13 +51,14 @@ namespace Sideplay
         private void Post(Action act) => window.Dispatcher.InvokeAsync(() => { if (!disposed) act(); });
 
         public PanelController(Window window, bool enableTray = true, Receiver playbackReceiver = null,
-                               StartupSetting startupSetting = null, string preferencesKey = @"Software\Sideplay",
+                               StartupSetting startupSetting = null,
                                bool connectOnce = false, CallSetup callSetup = null,
                                Func<string, Task<ICallPhone>> openCalls = null,
-                               string callProblem = null)
+                               string callProblem = null, LastSession memory = null)
         {
             this.window = window;
-            connectOnFirstScan = connectOnce;
+            this.memory = memory;
+            restore = connectOnce || memory?.Connected == true;
             phones = Get<ComboBox>("Phones");
             action = Get<Button>("Action");
             wave = new SignalWave(window, Get<System.Windows.Shapes.Path>("Signal"));
@@ -68,7 +73,13 @@ namespace Sideplay
             calls = new CallPanel(window, Paint, setup: callSetup, link: link, reopen: () => Leave(AfterExit.Reopen), remove: RemoveCalls, trouble: callProblem);
             wave.SignalChanged += Paint;
             linkCheck.Tick += (s, e) => receiver.VerifyLink();
-            receiver.Updated += message => { notice = message; Paint(); };
+            receiver.Updated += message =>
+            {
+                if (receiver.State == Phase.Connected) memory?.Save(receiver.Source, true);
+                notice = message;
+                Paint();
+            };
+            rescan.Tick += async (s, e) => { rescan.Stop(); if (restore) await Scan(); };
             action.Click += (s, e) => Toggle();
             phones.SelectionChanged += (s, e) => { notice = null; Paint(); };
             Get<Button>("Refresh").Click += async (s, e) => await Scan();
@@ -78,7 +89,8 @@ namespace Sideplay
                 Launch("ms-settings:bluetooth");
             };
             Get<Button>("Sound").Click += (s, e) => Launch("ms-settings:sound");
-            ConfigureReconnect(preferencesKey);
+            // Disconnect or Cancel always ends it.
+            receiver.Reconnect = true;
             window.Closing += OnClosing;
             application.SessionEnding += OnSessionEnding;
             window.Loaded += async (s, e) => await Task.WhenAll(UpdateOutput(), Scan());
@@ -102,36 +114,6 @@ namespace Sideplay
             tray.MouseClick += (s, e) => { if (e.Button == Forms.MouseButtons.Left) Post(Restore); };
         }
 
-        private void ConfigureReconnect(string preferencesKey)
-        {
-            const string name = "ReconnectIfDropped";
-            var retry = Get<CheckBox>("Retry");
-            try
-            {
-                using (var key = Registry.CurrentUser.OpenSubKey(preferencesKey))
-                    receiver.Reconnect = key?.GetValue(name) is int value && value == 1;
-            }
-            catch (Exception ex)
-            {
-                retry.ToolTip = "Couldn’t read the saved reconnect setting. " + ex.Message;
-            }
-            retry.IsChecked = receiver.Reconnect;
-            retry.Click += (s, e) =>
-            {
-                receiver.Reconnect = retry.IsChecked == true;
-                try
-                {
-                    using (var key = Registry.CurrentUser.CreateSubKey(preferencesKey))
-                        key.SetValue(name, receiver.Reconnect ? 1 : 0, RegistryValueKind.DWord);
-                }
-                catch (Exception ex)
-                {
-                    MessageBox.Show(window, "Reconnect changed for this session only. " + ex.Message,
-                        "Sideplay", MessageBoxButton.OK, MessageBoxImage.Warning);
-                }
-            };
-        }
-
         private void RefreshStartup()
         {
             try
@@ -139,7 +121,7 @@ namespace Sideplay
                 startWithWindows.IsChecked = startup.Enabled;
                 startWithWindows.IsEnabled = true;
                 startWithWindows.ClearValue(ToolTipService.ShowOnDisabledProperty);
-                startWithWindows.ToolTip = "Start Sideplay in the system tray when you sign in. Your phone stays disconnected.";
+                startWithWindows.ToolTip = "Opens Sideplay in the system tray when you sign in, and reconnects your phone if it was connected.";
             }
             catch (Exception ex)
             {
@@ -222,13 +204,23 @@ namespace Sideplay
 
         internal void ShowSources(PlaybackSource[] sources)
         {
-            bool connect = connectOnFirstScan;
-            connectOnFirstScan = false;
-            var id = Phone?.Id;
+            var id = Phone?.Id ?? memory?.Phone;
             var sorted = sources.OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
             phones.ItemsSource = sorted;
             phones.SelectedItem = sorted.FirstOrDefault(d => d.Id == id) ?? sorted.FirstOrDefault();
-            if (connect && sorted.Length == 1) receiver.Connect(sorted[0].Id, restore: true);
+            if (!restore) return;
+            // Only the last phone comes back. Without one, a single listed phone is clear enough.
+            var last = memory?.Phone != null ? sorted.FirstOrDefault(d => d.Id == memory.Phone) : sorted.Length == 1 ? sorted[0] : null;
+            restore = last == null && memory?.Phone != null;
+            if (last == null) { RescanLater(); return; }
+            phones.SelectedItem = last;
+            receiver.Connect(last.Id, restore: true);
+        }
+
+        private void RescanLater()
+        {
+            if (restore && rescans-- > 0) rescan.Start();
+            else restore = false;
         }
 
         internal async Task Scan()
@@ -245,7 +237,7 @@ namespace Sideplay
             }
             catch (Exception ex)
             {
-                connectOnFirstScan = false;
+                RescanLater();
                 phones.ItemsSource = null;
                 notice = $"Windows couldn’t list phones. Check Bluetooth and refresh. (0x{ex.HResult:X8})";
             }
@@ -258,7 +250,13 @@ namespace Sideplay
 
         private void Toggle()
         {
-            if (receiver.Busy) receiver.Stop();
+            // A click is the user's own choice, so nothing from the last session overrides it.
+            restore = false;
+            if (receiver.Busy)
+            {
+                memory?.Save(receiver.Source, false);
+                receiver.Stop();
+            }
             else if (Phone != null && !scanning) receiver.Connect(Phone.Id);
         }
 
@@ -316,6 +314,7 @@ namespace Sideplay
             calls.Dispose();
             link?.Dispose();
             linkCheck.Stop();
+            rescan.Stop();
             wave.SignalChanged -= Paint;
             wave.Dispose();
             receiver.Stop();

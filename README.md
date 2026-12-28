@@ -66,9 +66,13 @@ Sideplay plays audio from one phone at a time. To switch, click **Disconnect**, 
 <details>
 <summary>How do I start Sideplay with Windows or reconnect automatically?</summary>
 
-**Start with Windows** opens Sideplay in the tray when you sign in. Click its icon and press **Connect** when you want phone audio. If Windows has disabled Sideplay in Startup apps, enable it there too.
+**Start with Windows** opens Sideplay in the tray when you sign in. The box also shows whether Windows has turned Sideplay off in Startup apps.
 
-**Reconnect if dropped** retries the same phone after a dropped connection. Sideplay remembers your choice. It waits 3, 8, then 15 seconds between attempts, then retries every 30 seconds with no overall timeout. To stop, uncheck the box, click **Cancel** or **Disconnect**, or exit Sideplay. Pausing playback won’t trigger a reconnect.
+Whenever Sideplay opens, it reconnects the last phone if that phone was still connected when Sideplay last closed. It tries for about 30 seconds. If you clicked **Disconnect**, it stays disconnected.
+
+The phone list shows the name set on your phone. If Windows doesn’t know it, you may see a general name such as **iPhone**.
+
+If the connection drops, Sideplay reconnects to the same phone by itself. It waits 3, 8, then 15 seconds between attempts, then retries every 30 seconds with no overall timeout. To stop, click **Cancel** or **Disconnect**, or exit Sideplay. Pausing playback won’t trigger a reconnect.
 
 When Sideplay restarts itself while connected, such as after call setup, it keeps trying to restore the connection for about 30 seconds. Click **Cancel** to stop it.
 

@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
+using Windows.Devices.Bluetooth;
 using Windows.Devices.Enumeration;
 using Windows.Media.Audio;
 using Windows.Media.Devices;
@@ -75,8 +78,35 @@ namespace Sideplay
     {
         public static async Task<PlaybackSource[]> Sources()
         {
-            var devices = await DeviceInformation.FindAllAsync(AudioPlaybackConnection.GetDeviceSelector());
-            return devices.Select(d => new PlaybackSource(d.Id, d.Name)).ToArray();
+            var devices = await DeviceInformation.FindAllAsync(AudioPlaybackConnection.GetDeviceSelector(), new[] { Container });
+            var names = devices.Count == 0 ? new Dictionary<Guid, string>() : await PhoneNames();
+            return devices.Select(d => new PlaybackSource(d.Id, PickName(Group(d, Container), d.Name, names))).ToArray();
+        }
+
+        private const string Container = "System.Devices.ContainerId", PairedContainer = "System.Devices.Aep.ContainerId";
+
+        // The audio source keeps a generic name such as "iPhone". The paired Bluetooth
+        // device carries the name set on the phone, and shares its Windows container.
+        private static async Task<Dictionary<Guid, string>> PhoneNames()
+        {
+            var names = new Dictionary<Guid, string>();
+            try
+            {
+                var paired = await DeviceInformation.FindAllAsync(BluetoothDevice.GetDeviceSelectorFromPairingState(true), new[] { PairedContainer });
+                foreach (var device in paired) names[Group(device, PairedContainer)] = device.Name;
+            }
+            catch (Exception ex) { Debug.WriteLine("Phone names unavailable: " + ex.Message); }
+            return names;
+        }
+
+        internal static string PickName(Guid container, string fallback, IDictionary<Guid, string> names) =>
+            container != Guid.Empty && names.TryGetValue(container, out var name) && !string.IsNullOrWhiteSpace(name) ? name : fallback;
+
+        private static Guid Group(DeviceInformation device, string property)
+        {
+            device.Properties.TryGetValue(property, out var value);
+            Guid.TryParse(value?.ToString(), out var group);
+            return group;
         }
 
         public static async Task<string> Output()
