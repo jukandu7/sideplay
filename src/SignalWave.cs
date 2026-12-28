@@ -174,9 +174,6 @@ namespace Sideplay
             Refresh();
         }
 
-        // The phone's input can be replaced when its connection is reopened.
-        public void Reattach() => Refresh();
-
         // The phone whose call plays on this PC, or null.
         public void SetCall(string id)
         {

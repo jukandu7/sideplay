@@ -31,6 +31,12 @@ namespace Sideplay
         // device. The phone's hands-free and media endpoints have different parents.
         public static async Task<PhoneMeter> Find(string sourceId)
         {
+            string id = await FindId(sourceId);
+            return id == null ? null : new PhoneMeter(id);
+        }
+
+        internal static async Task<string> FindId(string sourceId)
+        {
             var source = await DeviceInformation.CreateFromIdAsync(sourceId, new[] { Instance });
             if (source == null || !source.Properties.TryGetValue(Instance, out var instance)) return null;
             var endpoints = await DeviceInformation.FindAllAsync(EndpointFilter, new[] { Parent }, DeviceInformationKind.Device);
@@ -38,7 +44,7 @@ namespace Sideplay
             {
                 if (!endpoint.Properties.TryGetValue(Parent, out var parent)) continue;
                 string id = MatchEndpoint(instance as string, parent as string, endpoint.Id);
-                if (id != null) return new PhoneMeter(id);
+                if (id != null) return id;
             }
             return null;
         }

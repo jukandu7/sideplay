@@ -1,0 +1,158 @@
+using System;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading.Tasks;
+
+namespace Sideplay
+{
+    // Simulated phone sound. Never touches the real volume mixer.
+    internal static class SoundTests
+    {
+        private static void Require(bool condition, string label)
+        {
+            if (!condition) throw new Exception("Phone sound test failed: " + label);
+        }
+
+        private static async Task Until(Func<bool> ready, string label)
+        {
+            for (int i = 0; !ready() && i < 300; i++) await Task.Delay(10);
+            Require(ready(), "timed out: " + label);
+        }
+
+        private sealed class FakeNote : MuteNote
+        {
+            private volatile bool left;
+            internal override bool Left { get => left; set => left = value; }
+        }
+
+        private sealed class FakeSound : IPhoneSound, IMixerEntry
+        {
+            internal volatile bool On, Stuck, Curable = true, Broken, NoEntry;
+            private volatile bool muted;
+            internal volatile int Mutes;
+            // Frees only with a mute this long.
+            internal int Needs;
+            private readonly Stopwatch held = new Stopwatch();
+            public bool Streams() => Broken ? throw new InvalidOperationException("Simulated") : On;
+            public float Level() => On && !Stuck && !muted ? .4f : 0;
+            public IMixerEntry Entry() => NoEntry ? null : this;
+            public bool Muted
+            {
+                get => muted;
+                set { if (value) { Mutes++; held.Restart(); } else if (muted && Curable && held.ElapsedMilliseconds >= Needs) Stuck = false; muted = value; }
+            }
+            internal void UserMutes() => muted = true;
+        }
+
+        internal static async Task Run()
+        {
+            CheckWatch();
+            await CheckGuard();
+        }
+
+        private static void CheckWatch()
+        {
+            TimeSpan At(double s) => TimeSpan.FromSeconds(s);
+            StreamWatch New() => new StreamWatch(At(1.5), At(.7), 3);
+            int Tries(StreamWatch w, double from, double to, Func<double, float> level, bool streams = true, bool call = false) =>
+                Enumerable.Range(0, (int)((to - from) * 10)).Count(i => w.Stuck(streams, level(from + i * .1), call, At(from + i * .1)));
+            Require(Tries(New(), 0, 20, t => 0, streams: false) == 0, "a quiet phone is left alone");
+            Require(Tries(New(), 0, 20, t => t > .8 ? .3f : 0) == 0, "a normal start is left alone");
+            Require(Tries(New(), 0, 1.4, t => 0) == 0 && Tries(New(), 0, 1.8, t => 0) == 1, "stuck after the wait");
+            Require(Tries(New(), 0, 60, t => 0) == 3, "a few tries, then stop");
+            Require(Tries(New(), 0, 60, t => 0, call: true) == 0, "nothing during a call");
+            var paused = New();
+            Require(Tries(paused, 0, 60, t => t < 5 ? .3f : 0) == 0, "a pause is no fault");
+            Tries(paused, 60, 61, t => 0, streams: false);
+            Require(Tries(paused, 61, 63, t => 0) == 1, "the next stream is checked again");
+            var talked = New();
+            Tries(talked, 0, 5, t => .3f);
+            Tries(talked, 5, 15, t => 0, call: true);
+            Require(Tries(talked, 15, 17, t => 0) == 1, "checked again after a call");
+            const string input = "{0.0.1.00000000}.{11111111-2222-3333-4444-555555555555}";
+            Require(PhoneSound.Belongs("a|b%b{11111111-2222-3333-4444-555555555555}", input) && !PhoneSound.Belongs("a|b%b{99999999-2222-3333-4444-555555555555}", input) &&
+                !PhoneSound.Belongs(null, input) && !PhoneSound.Belongs("anything", "") , "only the phone's own mixer entry");
+            Console.WriteLine("Simulated stuck, slow, paused and quiet phone streams passed.");
+        }
+
+        private static SoundGuard Guard(FakeSound sound, MuteNote note, Func<bool> call = null, double hush = .05) =>
+            new SoundGuard(call ?? (() => false), id => Task.FromResult<IPhoneSound>(sound), note)
+            { Patience = TimeSpan.FromMilliseconds(80), Again = TimeSpan.FromMilliseconds(80), ShortHush = TimeSpan.FromSeconds(hush), Hush = TimeSpan.FromSeconds(hush), Step = TimeSpan.FromMilliseconds(5) };
+
+        private static async Task CheckGuard()
+        {
+            var note = new FakeNote();
+            var sound = new FakeSound();
+            using (var guard = Guard(sound, note))
+            {
+                guard.Follow("a");
+                await Task.Delay(150);
+                Require(sound.Mutes == 0, "nothing while the phone is quiet");
+                sound.Stuck = sound.On = true;
+                await Until(() => sound.Mutes == 1 && !sound.Muted && sound.Level() > 0, "free the sound");
+                await Task.Delay(200);
+                Require(sound.Mutes == 1 && !note.Left, "once is enough");
+                sound.On = false; await Task.Delay(50);
+                sound.Curable = false; sound.Stuck = sound.On = true;
+                await Task.Delay(1200);
+                Require(sound.Mutes == 1 + SoundGuard.MostTries && !sound.Muted, "give up after a few tries, unmuted");
+                sound.On = false; await Task.Delay(50);
+                sound.UserMutes(); sound.On = true; await Task.Delay(300);
+                Require(sound.Muted && sound.Mutes == 1 + SoundGuard.MostTries, "a phone the user muted stays muted");
+                guard.Follow(null); await Task.Delay(50);
+            }
+
+            sound = new FakeSound { On = true, Stuck = true, Needs = 200 };
+            using (var guard = new SoundGuard(() => false, id => Task.FromResult<IPhoneSound>(sound), note) { Patience = TimeSpan.FromMilliseconds(80),
+                Again = TimeSpan.FromMilliseconds(80), ShortHush = TimeSpan.FromMilliseconds(20), Hush = TimeSpan.FromMilliseconds(260), Step = TimeSpan.FromMilliseconds(5) })
+            {
+                guard.Follow("a");
+                await Until(() => !sound.Stuck && !sound.Muted, "a longer second try");
+                await Task.Delay(200);
+                Require(sound.Mutes == 2, "a short try, then a long one");
+            }
+
+            sound = new FakeSound { On = true, Stuck = true, NoEntry = true };
+            using (var guard = Guard(sound, note))
+            {
+                guard.Follow("a"); await Task.Delay(200);
+                sound.Broken = true; await Task.Delay(50);
+                Require(sound.Mutes == 0, "a missing entry or failing device is harmless");
+            }
+
+            sound = new FakeSound { On = true, Stuck = true };
+            using (var guard = Guard(sound, note, () => true))
+            {
+                guard.Follow("a"); await Task.Delay(250);
+                Require(sound.Mutes == 0, "nothing during a call");
+            }
+
+            sound = new FakeSound { On = true, Stuck = true };
+            var closing = Guard(sound, note, hush: 30);
+            closing.Follow("a");
+            await Until(() => sound.Muted && note.Left, "muted");
+            var clock = Stopwatch.StartNew();
+            closing.Dispose();
+            Require(!sound.Muted && !note.Left && clock.ElapsedMilliseconds < 1000, "closing in the middle unmutes first");
+
+            sound = new FakeSound();
+            sound.UserMutes(); note.Left = true;
+            using (var guard = Guard(sound, note))
+            {
+                guard.Follow("a");
+                await Until(() => !sound.Muted && !note.Left, "undo a mute left by a crash");
+            }
+
+            const string key = @"Software\Sideplay.Check.Note";
+            var real = new MuteNote(key);
+            try
+            {
+                Require(!real.Left, "no note"); real.Left = true;
+                Require(new MuteNote(key).Left, "kept for the next start"); real.Left = false;
+                Require(!new MuteNote(key).Left, "cleared");
+            }
+            finally { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(key, false); }
+            Console.WriteLine("Simulated freeing of stuck phone sound, user mute, calls, closing and crash passed.");
+        }
+    }
+}

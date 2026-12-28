@@ -34,9 +34,6 @@ namespace Sideplay
         public bool Busy => State != Phase.Idle;
         // True while bringing back the connection from before a restart.
         public bool Restoring { get; private set; }
-        // True while an established connection is reopened. It still counts as connected.
-        public bool Refreshing { get; private set; }
-        public bool Linked => State == Phase.Connected || Refreshing;
         public bool Reconnect
         {
             get => reconnect;
@@ -67,19 +64,6 @@ namespace Sideplay
             _ = Attempt(session.Token);
         }
 
-        // Closes and reopens the current connection. If that fails, the usual retries take over.
-        public void Refresh()
-        {
-            if (State != Phase.Connected) return;
-            session.Cancel();
-            session.Dispose();
-            session = new CancellationTokenSource();
-            retries = 0;
-            Refreshing = true;
-            Release();
-            _ = Attempt(session.Token);
-        }
-
         private async Task Attempt(CancellationToken token)
         {
             State = Phase.Connecting;
@@ -93,12 +77,12 @@ namespace Sideplay
                     var remaining = ReopenGap - sinceRelease.Elapsed;
                     if (remaining > TimeSpan.Zero)
                     {
-                        Updated?.Invoke(Refreshing ? "Getting your phone’s sound back after the call…" : "Waiting for Bluetooth to finish disconnecting…");
+                        Updated?.Invoke("Waiting for Bluetooth to finish disconnecting…");
                         await delay(remaining, token);
                         if (token.IsCancellationRequested) return;
                     }
                 }
-                Updated?.Invoke(Refreshing ? "Getting your phone’s sound back after the call…" : Restoring ? "Connecting to your phone…" : retries > 0 ? "Reconnecting to your phone…" : "Opening the Bluetooth audio connection…");
+                Updated?.Invoke(Restoring ? "Connecting to your phone…" : retries > 0 ? "Reconnecting to your phone…" : "Opening the Bluetooth audio connection…");
                 var device = create(source);
                 current = device;
                 device.Changed += () => post(() => CheckState(device));
@@ -114,13 +98,13 @@ namespace Sideplay
                 {
                     // OpenAsync can succeed even when the audio link immediately closes.
                     opened = true;
-                    if (!Refreshing) Updated?.Invoke("Checking the Bluetooth audio connection…");
+                    Updated?.Invoke("Checking the Bluetooth audio connection…");
                     await delay(Confirmation, token);
                     if (token.IsCancellationRequested) return;
                     if (device.Open)
                     {
                         retries = 0;
-                        Restoring = Refreshing = false;
+                        Restoring = false;
                         State = Phase.Connected;
                         Updated?.Invoke($"Choose {Environment.MachineName} as your phone’s audio output. " +
                             "On Android, enable Media audio for this PC. On iPhone, use Control Center.");
@@ -159,7 +143,6 @@ namespace Sideplay
 
         private void Lost(string reason, bool earlyClose = false)
         {
-            Refreshing = false;
             if (Restoring && retries < RestoreGaps.Length)
             {
                 State = Phase.Waiting;
@@ -194,7 +177,7 @@ namespace Sideplay
         public void Stop(string reason = null)
         {
             State = Phase.Idle;
-            Restoring = Refreshing = false;
+            Restoring = false;
             session?.Cancel();
             session?.Dispose();
             session = null;

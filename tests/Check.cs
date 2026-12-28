@@ -30,6 +30,7 @@ namespace Sideplay
                     await CallTests.Run();
                     await LinkTests.Run();
                     await MicTests.Run();
+                    await SoundTests.Run();
                     await Inspect();
                     // Match Program.Main: the tray controller outlives the WPF event loop.
                     var window = Program.LoadWindow();

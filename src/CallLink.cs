@@ -81,6 +81,7 @@ namespace Sideplay
         {
             if (disposed || phone == source) return;
             source = phone;
+            anyCall = false;
             session?.Cancel();
             session = null;
             if (phone != null)
