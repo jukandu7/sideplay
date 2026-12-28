@@ -21,7 +21,7 @@ Click **X** to keep listening in the background. To quit, right-click the Sidepl
 <details>
 <summary>Can I use my PC headphones and microphone for phone calls?</summary>
 
-Yes, for regular phone calls on Windows 11. Calls need a one-time setup. Music works without it.
+Yes, on Windows 11. Regular calls, FaceTime calls and TikTok calls from an iPhone have worked in tests. Calls need a one-time setup. Music works without it.
 
 1. If you use Microsoft’s **Phone Link**, turn off its **Calls** setting. Only one app can handle your phone’s calls.
 2. In Sideplay, expand **Call audio** and click **Set up calls**. Approve the Windows prompt, which needs an administrator account. Sideplay then reopens.
@@ -31,7 +31,7 @@ Yes, for regular phone calls on Windows 11. Calls need a one-time setup. Music w
 - **The call package is unsigned.** Microsoft intends unsigned packages for testing, so treat call support as experimental.
 - To undo setup, click **Remove call setup** under **Call audio**. Sideplay closes and reopens, and music still works. Setting up calls again needs the Windows prompt.
 - Calls from Android phones haven’t been tested.
-- **Discord on iPhone doesn’t work yet.** When you choose your PC, the audio jumps back to the iPhone, even with Sideplay closed.
+- **Discord voice channels on iPhone don’t work.** The iPhone ends the call within a second and keeps the audio. Join the channel in Discord on your PC instead. Your phone’s music still plays through Sideplay.
 - To change your mic, expand **Call audio** in Sideplay and pick one from the list. **This changes the default mic for all your Windows apps**, and Windows remembers it. The list also follows changes you make in Windows sound settings.
 - **Call audio** shows whether a call is on this PC or on the phone. The tray tooltip shows **Call active**.
 - To check your mic, click **Test mic** under **Call audio** and speak. The small wave shows what your mic picks up, and Sideplay tells you whether it hears you. The test ends after 15 seconds, or sooner if you click **Stop**, hide the window or get a call. During a call on this PC, the wave shows your mic level by itself.
