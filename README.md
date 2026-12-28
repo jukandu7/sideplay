@@ -1,6 +1,6 @@
 # Sideplay
 
-Hear your iPhone or Android phone and your PC audio through the same headphones.
+Hear your iPhone or Android phone and your PC audio through the same headphones or audio output device.
 
 **[Download Sideplay.exe for Windows](https://github.com/jukandu7/sideplay/releases/latest/download/Sideplay.exe)**
 
