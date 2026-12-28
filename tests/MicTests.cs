@@ -160,7 +160,11 @@ namespace Sideplay
             var button = (Button)window.FindName("MicTest");
             var text = (TextBlock)window.FindName("MicResult");
             var wave = (System.Windows.Shapes.Path)window.FindName("MicWave");
-            void Click() => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var stop = (Button)window.FindName("MicStop");
+            var live = (FrameworkElement)window.FindName("MicLive");
+            var time = (TextBlock)window.FindName("MicTime");
+            bool Shown(FrameworkElement part) => part.Visibility == Visibility.Visible;
+            void Click() => (Shown(live) && Shown(stop) ? stop : button).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var opened = new List<FakeMic>();
             FakeMic.Now = 0;
             using (var test = new MicTest(window, area, real => { var mic = new FakeMic(real); opened.Add(mic); return mic; },
@@ -169,17 +173,20 @@ namespace Sideplay
                 window.Show();
                 area.Visibility = Visibility.Visible;
                 test.Update();
-                Require(opened.Count == 0 && text.Text == MicTest.Idle, "nothing opens the mic without a click");
+                Require(opened.Count == 0 && text.Text == MicTest.Idle && Shown(button) && !Shown(live) && !Shown(text), "nothing opens the mic without a click");
+                await Check.Render(window, @"obj\mic-idle.png");
 
                 string flat = wave.Data.ToString();
                 Click();
-                Require(test.Testing && opened.Count == 1 && opened[0].Test && (string)button.Content == "Stop", "start");
+                Require(test.Testing && opened.Count == 1 && opened[0].Test && Shown(live) && Shown(stop) && !Shown(button) && time.Text == "3 s", "start");
                 await Until(() => text.Text == MicTest.Quiet, "warn about silence");
                 FakeMic.Now = .4f;
                 Require(test.Testing, "still listening");
                 await Until(() => text.Text == MicTest.Heard && wave.Data.ToString() != flat, "show sound");
+                await Check.Render(window, @"obj\mic-test.png");
+                await Until(() => time.Text == "1 s", "count down");
                 await Until(() => !test.Testing, "stop by itself");
-                Require(opened[0].Closed && text.Text == MicTest.Heard && wave.Data.ToString() == flat, "keep the result and close the mic");
+                Require(opened[0].Closed && text.Text == MicTest.Heard && wave.Data.ToString() == flat && Shown(button) && !Shown(live), "keep the result and close the mic");
 
                 Click();
                 Click();
@@ -201,20 +208,23 @@ namespace Sideplay
 
                 Click();
                 test.SetCall(true, false);
-                Require(opened[5].Closed && !test.Testing && !button.IsEnabled, "a call takes the mic");
+                Require(opened[5].Closed && !test.Testing && !Shown(button) && !Shown(live), "a call takes the mic");
                 Click();
                 Require(opened.Count == 6, "no test during a call");
                 test.SetCall(true, true);
                 Require(opened.Count == 7 && !opened[6].Test && test.Watching && !test.Testing, "only read the level during a call");
                 await Until(() => wave.Data.ToString() != flat, "show the level during a call");
+                Require(Shown(live) && !Shown(stop) && !Shown(time) && !Shown(button), "only the wave during a call");
+                await Task.Delay(700);
+                await Check.Render(window, @"obj\mic-call.png");
                 test.SetCall(false, false);
-                Require(opened[6].Closed && button.IsEnabled && text.Text == MicTest.Idle, "clear after the call");
+                Require(opened[6].Closed && Shown(button) && !Shown(live) && text.Text == MicTest.Idle, "clear after the call");
 
                 // The test time starts only once the mic is open.
                 FakeMic.Slow = true;
                 Click();
                 await Task.Delay(400);
-                Require(test.Testing && text.Text == MicTest.Opening, "say the mic is opening");
+                Require(test.Testing && text.Text == MicTest.Opening && time.Text == "3 s", "say the mic is opening");
                 FakeMic.Slow = false;
                 await Until(() => text.Text == MicTest.Listening, "ask for speech once open");
                 Click();
@@ -222,6 +232,7 @@ namespace Sideplay
                 FakeMic.Code = unchecked((int)0x80070005);
                 Click();
                 await Until(() => text.Text == MicTest.Explain(FakeMic.Code), "explain a blocked mic");
+                await Check.Render(window, @"obj\mic-blocked.png");
                 Require(!test.Testing && opened.All(m => m.Closed), "failure closes the mic");
                 FakeMic.Broken = false;
                 Click();

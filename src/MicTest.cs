@@ -22,19 +22,20 @@ namespace Sideplay
     // Only the test opens the mic, for a few seconds. Nothing is recorded.
     internal sealed class MicTest : IDisposable
     {
-        internal const string Idle = "Click Test mic and speak. The wave moves when your mic hears you.";
+        internal const string Idle = "";
         internal const string Opening = "Opening your mic…";
         internal const string Listening = "Speak now…";
         internal const string Heard = "Your mic is working.";
         internal const string Quiet = "No sound from this mic. Check its mute button or pick another mic.";
         internal const string Faint = "Your mic is on, but only faint sound is coming in. Speak closer or pick another mic.";
-        internal const string InCall = "This is your mic level during the call. It shows what this PC picks up.";
+        internal const string InCall = "What your mic picks up on this call.";
 
         private readonly Window window;
         private readonly FrameworkElement area;
         private readonly WaveView wave;
-        private readonly Button button;
-        private readonly TextBlock text;
+        private readonly Button button, stop;
+        private readonly FrameworkElement live;
+        private readonly TextBlock text, time;
         private readonly Func<bool, IMicLevel> open;
         private readonly TimeSpan limit, patience;
         private readonly DispatcherTimer timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(15) };
@@ -60,8 +61,12 @@ namespace Sideplay
             wave = new WaveView((System.Windows.Shapes.Path)window.FindName("MicWave"));
             button = (Button)window.FindName("MicTest");
             text = (TextBlock)window.FindName("MicResult");
-            text.Text = Idle;
+            stop = (Button)window.FindName("MicStop");
+            live = (FrameworkElement)window.FindName("MicLive");
+            time = (TextBlock)window.FindName("MicTime");
+            Say(Idle);
             button.Click += Clicked;
+            stop.Click += Clicked;
             timer.Tick += Tick;
             this.settle = new DispatcherTimer { Interval = settle ?? TimeSpan.FromMilliseconds(300) };
             this.settle.Tick += Settled;
@@ -95,14 +100,32 @@ namespace Sideplay
             if (Testing && (call || !Visible)) Stop(Idle);
             if (callHere && Visible) { if (level == null) Start(false); }
             else if (!Testing && level != null) Stop(Idle);
-            button.IsEnabled = !call;
+            Show();
         }
+
+        private void Say(string message)
+        {
+            text.Text = message;
+            text.Visibility = message.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        // The button, the live wave, or nothing while a call plays on the phone.
+        private void Show()
+        {
+            bool focused = button.IsKeyboardFocused || stop.IsKeyboardFocused;
+            live.Visibility = level != null ? Visibility.Visible : Visibility.Collapsed;
+            button.Visibility = level == null && !call ? Visibility.Visible : Visibility.Collapsed;
+            stop.Visibility = time.Visibility = Testing ? Visibility.Visible : Visibility.Collapsed;
+            if (focused) (Testing ? stop : button).Focus();
+        }
+
+        private void Count(TimeSpan passed) => time.Text = Math.Max(0, Math.Ceiling((limit - passed).TotalSeconds)) + " s";
 
         // Follow a new default microphone. A burst of changes opens it once.
         internal void MicChanged()
         {
             if (disposed) return;
-            if (level == null) { text.Text = Idle; return; }
+            if (level == null) { Say(Idle); return; }
             settle.Stop();
             settle.Start();
         }
@@ -130,8 +153,8 @@ namespace Sideplay
         private void Start(bool test)
         {
             Testing = test;
-            button.Content = test ? "Stop" : "Test mic";
             Open();
+            Show();
             timer.Start();
         }
 
@@ -141,7 +164,8 @@ namespace Sideplay
             wave.Clear();
             ready = false;
             clock.Reset();
-            text.Text = Testing ? Opening : InCall;
+            Say(Testing ? Opening : InCall);
+            Count(TimeSpan.Zero);
             level = open(Testing);
         }
 
@@ -157,8 +181,8 @@ namespace Sideplay
             level = null;
             Testing = false;
             wave.Clear();
-            text.Text = message;
-            button.Content = "Test mic";
+            Say(message);
+            Show();
         }
 
         private void Tick(object sender, EventArgs e)
@@ -180,7 +204,8 @@ namespace Sideplay
             wave.Show(peak, now.TotalSeconds);
             if (!Testing) return;
             speech.Add(peak, now.TotalSeconds);
-            text.Text = Result(Listening);
+            Say(Result(Listening));
+            Count(now);
             if (now >= limit) Finish();
         }
 
@@ -190,6 +215,7 @@ namespace Sideplay
             Stop(Idle);
             disposed = true;
             button.Click -= Clicked;
+            stop.Click -= Clicked;
             timer.Tick -= Tick;
             settle.Tick -= Settled;
             window.IsVisibleChanged -= VisibilityChanged;

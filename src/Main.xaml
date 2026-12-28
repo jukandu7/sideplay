@@ -232,25 +232,35 @@
             <TextBlock Name="CallProblem" Visibility="Collapsed" Foreground="SandyBrown" TextWrapping="Wrap" FontSize="13" LineHeight="18"
                        Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>
             <Button Name="CallSetup" Visibility="Collapsed" Margin="0,10,0,0" Height="38" Background="#212838" Content="Set up calls"/>
-            <TextBlock Style="{StaticResource Label}" Margin="0,10,0,6" Text="Windows microphone"/>
-            <ComboBox Name="CallMic" AutomationProperties.Name="Windows microphone" Height="38" FontSize="13" IsEnabled="False"
+            <TextBlock Style="{StaticResource Label}" Margin="0,14,0,6" Text="Microphone"/>
+            <ComboBox Name="CallMic" AutomationProperties.Name="Microphone" Height="38" FontSize="13" IsEnabled="False"
                       Template="{StaticResource DevicePicker}" DisplayMemberPath="Name" Margin="0,0,0,8"/>
-            <Border Background="#141925" CornerRadius="10" Margin="0,0,0,6" Padding="10,0,4,0" Height="46">
+            <!-- The button gives way to the live wave while the mic is in use. -->
+            <Button Name="MicTest" Height="42" Background="#212838" AutomationProperties.Name="Test mic">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Style="{StaticResource Glyph}" Text="&#xE720;" FontSize="14" Margin="0,0,8,0"/>
+                <TextBlock Text="Test mic"/>
+              </StackPanel>
+            </Button>
+            <Border Name="MicLive" Visibility="Collapsed" Height="42" Background="#141925" CornerRadius="10" Padding="13,0,4,0">
               <DockPanel>
-                <Button Name="MicTest" DockPanel.Dock="Right" MinWidth="80" VerticalAlignment="Center" Content="Test mic"/>
-                <Viewbox Height="42" HorizontalAlignment="Left">
+                <TextBlock DockPanel.Dock="Left" Style="{StaticResource Glyph}" Foreground="{StaticResource Mint}" Text="&#xE720;" FontSize="14" Margin="0,0,10,0"/>
+                <Button Name="MicStop" DockPanel.Dock="Right" VerticalAlignment="Center" Content="Stop" AutomationProperties.Name="Stop mic test"/>
+                <TextBlock Name="MicTime" DockPanel.Dock="Right" Style="{StaticResource Label}" VerticalAlignment="Center" MinWidth="30" TextAlignment="Right" Margin="8,0,6,0"
+                           Typography.NumeralAlignment="Tabular"/>
+                <Viewbox Height="38" HorizontalAlignment="Center">
                   <Path Name="MicWave" Width="228" Height="64" Stretch="None" Stroke="{StaticResource Wave}" StrokeThickness="3.4"
                         StrokeStartLineCap="Round" StrokeEndLineCap="Round" AutomationProperties.Name="Microphone level"/>
                 </Viewbox>
               </DockPanel>
             </Border>
-            <TextBlock Name="MicResult" Foreground="#CFD7E9" TextWrapping="Wrap" FontSize="13" LineHeight="18" Margin="0,0,0,6"
+            <TextBlock Name="MicResult" Visibility="Collapsed" Foreground="#CFD7E9" TextWrapping="Wrap" FontSize="13" LineHeight="18" Margin="0,8,0,0"
                        AutomationProperties.LiveSetting="Polite"/>
             <TextBlock Name="CallError" Visibility="Collapsed" Foreground="SandyBrown" TextWrapping="Wrap" FontSize="13" LineHeight="18"
-                       Margin="0,0,0,6" AutomationProperties.LiveSetting="Polite"
+                       Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"
                        Text="Couldn’t change the microphone. Choose it in Windows sound settings."/>
-            <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap"
-                       Text="Changes the default mic for all Windows apps. Sideplay opens it only while you test it and records nothing."/>
+            <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,10,0,0"
+                       Text="All your Windows apps use this mic by default. Sideplay never records it."/>
             <Button Name="CallRemove" Visibility="Collapsed" Margin="-9,6,0,-5" HorizontalAlignment="Left" FontSize="12" FontWeight="Normal"
                     Foreground="{StaticResource Muted}" Content="Remove call setup"/>
           </StackPanel>
