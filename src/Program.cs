@@ -11,7 +11,7 @@ using System.Windows.Markup;
 
 [assembly: AssemblyTitle("Sideplay")]
 [assembly: AssemblyDescription("Bluetooth audio receiver")]
-[assembly: AssemblyVersion("1.4.20.0")]
+[assembly: AssemblyVersion("1.4.21.0")]
 
 namespace Sideplay
 {
@@ -68,7 +68,7 @@ namespace Sideplay
         }
 
         // Some Windows updates break or repair calls, so the log names the build.
-        private static string WindowsBuild()
+        internal static string WindowsBuild()
         {
             try
             {

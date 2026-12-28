@@ -19,7 +19,8 @@ namespace Sideplay
         private readonly Window window;
         private readonly FrameworkElement details;
         private readonly TextBlock summary, caret, error, help, problem;
-        private readonly Button install, remove;
+        private readonly Button install, remove, update;
+        private readonly string fix;
         private readonly CallSetup setup;
         private readonly CallLink link;
         private readonly Action reopen;
@@ -43,7 +44,8 @@ namespace Sideplay
         internal CallPanel(Window window, Action changed, Func<bool> isCallActive = null,
                            Func<Task<MicList>> listMics = null, Action<string> setMic = null, TimeSpan? interval = null,
                            CallSetup setup = null, CallLink link = null, Action reopen = null, Action remove = null,
-                           Func<bool, IMicLevel> openMic = null, string trouble = null, Func<MicClip, IMicPlayer> playMic = null)
+                           Func<bool, IMicLevel> openMic = null, string trouble = null, Func<MicClip, IMicPlayer> playMic = null,
+                           string windowsBuild = null, Action openUpdates = null)
         {
             this.window = window;
             this.changed = changed;
@@ -64,6 +66,10 @@ namespace Sideplay
             problem = (TextBlock)window.FindName("CallProblem");
             install = (Button)window.FindName("CallSetup");
             this.remove = (Button)window.FindName("CallRemove");
+            update = (Button)window.FindName("CallUpdate");
+            fix = CallFix.For(windowsBuild ?? Program.WindowsBuild());
+            update.ToolTip = $"Install {fix} or a newer update, then restart this PC";
+            update.Click += (s, e) => (openUpdates ?? CallFix.Open)();
             install.Click += async (s, e) => await Install();
             this.remove.Click += (s, e) => remove?.Invoke();
             if (link != null) link.Changed += LinkChanged;
@@ -162,6 +168,8 @@ namespace Sideplay
             test.SetCall(Active, state == CallState.Here);
             bool ready = Setup == SetupState.Ready;
             string trouble = string.IsNullOrEmpty(setupProblem) ? link?.Problem : setupProblem;
+            bool outdated = fix != null && string.IsNullOrEmpty(setupProblem) && CallFix.Explains(trouble);
+            if (outdated) trouble = CallFix.Text(fix);
             summary.Text = state == CallState.Here ? "Call on this PC" : state == CallState.OnPhone ? "Call on the phone" :
                 windowsCall ? "Call active" : trouble != null ? "Needs attention" :
                 Setup == SetupState.Unsupported ? "Needs Windows 11" : !ready ? "Setup needed" :
@@ -173,6 +181,7 @@ namespace Sideplay
                 "Hear regular phone calls through your headphones. Windows asks for permission once, then Sideplay reopens.";
             problem.Text = trouble;
             problem.Visibility = trouble != null ? Visibility.Visible : Visibility.Collapsed;
+            update.Visibility = outdated ? Visibility.Visible : Visibility.Collapsed;
             install.Visibility = Setup == SetupState.Needed || Setup == SetupState.Stuck ? Visibility.Visible : Visibility.Collapsed;
             install.IsEnabled = !installing;
             install.Content = installing ? "Setting up…" : "Set up calls";

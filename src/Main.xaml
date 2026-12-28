@@ -234,6 +234,7 @@
             <TextBlock Name="CallHelp" Foreground="#CFD7E9" TextWrapping="Wrap" FontSize="13" LineHeight="18"/>
             <TextBlock Name="CallProblem" Visibility="Collapsed" Foreground="SandyBrown" TextWrapping="Wrap" FontSize="13" LineHeight="18"
                        Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>
+            <Button Name="CallUpdate" Visibility="Collapsed" Margin="0,10,0,0" Height="38" Background="#212838" Content="Open Windows Update"/>
             <Button Name="CallSetup" Visibility="Collapsed" Margin="0,10,0,0" Height="38" Background="#212838" Content="Set up calls"/>
             <TextBlock Style="{StaticResource Label}" Margin="0,14,0,6" Text="Microphone"/>
             <ComboBox Name="CallMic" AutomationProperties.Name="Microphone" Height="38" FontSize="13" IsEnabled="False"

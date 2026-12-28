@@ -78,6 +78,7 @@ namespace Sideplay
             await CheckFailures();
             await CheckSteps();
             await CheckPanel();
+            await CheckUpdate();
             await CheckMedia();
         }
 
@@ -403,6 +404,68 @@ namespace Sideplay
                 Require(removed == 1, "remove");
             }
             Console.WriteLine("Simulated setup button, status text and removal request passed.");
+        }
+
+        // Pretend Windows builds. Nothing opens Windows Update.
+        private static async Task CheckUpdate()
+        {
+            foreach (string build in new[] { "26100", "26200", "26300" })
+                Require(CallFix.For(build + ".10247") == null && CallFix.For(build + ".10248") == "KB5143899" &&
+                    CallFix.For(build + ".10252") == "KB5143899" && CallFix.For(build + ".10253") == null, "limits on " + build);
+            Require(CallFix.For("28000.3778") == null && CallFix.For("28000.3779") == "KB5143901" &&
+                CallFix.For("28000.3783") == "KB5143901" && CallFix.For("28000.3784") == null, "limits on 28000");
+            foreach (string build in new[] { "22631.10250", "28000.10250", "26300.3780", "unknown", "26300.", "", null })
+                Require(CallFix.For(build) == null, "not affected: " + build);
+
+            async Task Expect(string build, FakePhone phone, string text, bool button, string trouble = null, string picture = null)
+            {
+                var window = Program.LoadWindow();
+                T Get<T>(string name) where T : FrameworkElement => (T)window.FindName(name);
+                int opened = 0;
+                using (var link = Link(id => phone))
+                using (var panel = new CallPanel(window, () => { }, () => false, () => Task.FromResult(new MicList(new Microphone[0], "")),
+                    id => { }, TimeSpan.FromHours(1), new FakeSetup(), link, trouble: trouble, windowsBuild: build, openUpdates: () => opened++))
+                {
+                    var update = Get<Button>("CallUpdate");
+                    Require(update.Visibility == Visibility.Collapsed, "no update button before a failure");
+                    link.Follow("a");
+                    await Until(() => link.State == (text == null ? CallState.Ready : CallState.Problem), "call state on " + build);
+                    var problem = Get<TextBlock>("CallProblem");
+                    Require(text == null ? problem.Visibility == Visibility.Collapsed : problem.Text == text, "problem text on " + build + ": " + problem.Text);
+                    Require((update.Visibility == Visibility.Visible) == button, "update button on " + build);
+                    if (button)
+                    {
+                        Require(Get<TextBlock>("CallSummary").Text == "Needs attention", "update summary");
+                        update.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        Require(opened == 1 && update.ToolTip.ToString().Contains(CallFix.For(build)), "open Windows Update");
+                    }
+                    if (picture != null)
+                    {
+                        Get<Button>("CallOptions").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        await Check.Render(window, picture);
+                    }
+                    if (!button) return;
+                    // Trying again stays possible, and the message leaves once calls work.
+                    phone.ConnectFails = phone.NoLine = false;
+                    link.Follow(null);
+                    link.Follow("a");
+                    await Until(() => link.State == CallState.Ready, "calls work again");
+                    Require(update.Visibility == Visibility.Collapsed && problem.Visibility == Visibility.Collapsed, "the message leaves");
+                }
+            }
+            const string bad = "26300.10251", good = "26300.10253";
+            await Expect(bad, new FakePhone { ConnectFails = true }, CallFix.Text("KB5143899"), true, picture: @"obj\update.png");
+            await Expect(bad, new FakePhone { NoLine = true }, CallFix.Text("KB5143899"), true);
+            await Expect("28000.3782", new FakePhone { ConnectFails = true }, CallFix.Text("KB5143901"), true);
+            await Expect(bad, new FakePhone(), null, false);
+            await Expect(bad, new FakePhone { Access = DeviceAccessStatus.DeniedBySystem }, CallLink.Denied, false);
+            await Expect(bad, new FakePhone { Access = DeviceAccessStatus.DeniedByUser }, CallLink.Refused, false);
+            await Expect(bad, null, CallLink.NotOffered, false);
+            await Expect(bad, new FakePhone { ConnectFails = true }, "Setup trouble", false, "Setup trouble");
+            await Expect(good, new FakePhone { ConnectFails = true }, CallLink.NoConnection, false);
+            await Expect(good, new FakePhone { NoLine = true }, CallLink.Failed, false);
+            await Expect("unknown", new FakePhone { ConnectFails = true }, CallLink.NoConnection, false);
+            Console.WriteLine("Simulated Windows update limits, message and button passed.");
         }
 
         private sealed class Music : IPlayback
