@@ -159,12 +159,14 @@ namespace Sideplay
             var area = (FrameworkElement)window.FindName("CallDetails");
             var button = (Button)window.FindName("MicTest");
             var text = (TextBlock)window.FindName("MicResult");
-            var wave = (System.Windows.Shapes.Path)window.FindName("MicWave");
-            var stop = (Button)window.FindName("MicStop");
-            var live = (FrameworkElement)window.FindName("MicLive");
+            var row = (FrameworkElement)window.FindName("MicRow");
             var time = (TextBlock)window.FindName("MicTime");
+            var bars = (Canvas)window.FindName("MicLevel");
+            // How far the lit bars reach.
+            double Lit() => ((System.Windows.Media.RectangleGeometry)bars.Children[1].Clip).Rect.Width;
+            double Top(FrameworkElement part) => part.TranslatePoint(new Point(), area).Y;
             bool Shown(FrameworkElement part) => part.Visibility == Visibility.Visible;
-            void Click() => (Shown(live) && Shown(stop) ? stop : button).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            void Click() => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var opened = new List<FakeMic>();
             FakeMic.Now = 0;
             using (var test = new MicTest(window, area, real => { var mic = new FakeMic(real); opened.Add(mic); return mic; },
@@ -173,20 +175,32 @@ namespace Sideplay
                 window.Show();
                 area.Visibility = Visibility.Visible;
                 test.Update();
-                Require(opened.Count == 0 && text.Text == MicTest.Idle && Shown(button) && !Shown(live) && !Shown(text), "nothing opens the mic without a click");
+                Require(opened.Count == 0 && text.Text == MicTest.Idle && Shown(row) && Shown(button) && !Shown(time) && (string)button.Content == "Test mic", "nothing opens the mic without a click");
                 await Check.Render(window, @"obj\mic-idle.png");
 
-                string flat = wave.Data.ToString();
+                window.UpdateLayout();
+                double height = area.ActualHeight, left = button.TranslatePoint(new Point(), area).X, idle = Top(button);
+                Require(Lit() == 0 && bars.ActualWidth > 250, "a full row of unlit bars");
                 Click();
-                Require(test.Testing && opened.Count == 1 && opened[0].Test && Shown(live) && Shown(stop) && !Shown(button) && time.Text == "3 s", "start");
+                Require(test.Testing && opened.Count == 1 && opened[0].Test && Shown(time) && (string)button.Content == "Stop" && time.Text == "3 s", "start");
+                window.UpdateLayout();
+                Require(button.TranslatePoint(new Point(), area).X == left && Top(button) == idle && area.ActualHeight == height, "nothing moves when a test starts");
                 await Until(() => text.Text == MicTest.Quiet, "warn about silence");
+                foreach (var message in new[] { MicTest.Opening, MicTest.Listening, MicTest.Heard, MicTest.Quiet, MicTest.Faint })
+                {
+                    var line = new TextBlock { Style = text.Style, FontFamily = window.FontFamily, Text = message };
+                    line.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                    Require(line.DesiredSize.Width <= bars.ActualWidth, "one line, so the window never jumps: " + message);
+                }
                 FakeMic.Now = .4f;
                 Require(test.Testing, "still listening");
-                await Until(() => text.Text == MicTest.Heard && wave.Data.ToString() != flat, "show sound");
+                await Until(() => text.Text == MicTest.Heard && Lit() > 100, "show sound");
+                await Check.Render(window, @"obj\mic-test-150.png", 1.5);
                 await Check.Render(window, @"obj\mic-test.png");
                 await Until(() => time.Text == "1 s", "count down");
                 await Until(() => !test.Testing, "stop by itself");
-                Require(opened[0].Closed && text.Text == MicTest.Heard && wave.Data.ToString() == flat && Shown(button) && !Shown(live), "keep the result and close the mic");
+                Require(opened[0].Closed && text.Text == MicTest.Heard && Lit() == 0 && Shown(button) && !Shown(time), "keep the result and close the mic");
+                await Check.Render(window, @"obj\mic-result.png");
 
                 Click();
                 Click();
@@ -208,17 +222,17 @@ namespace Sideplay
 
                 Click();
                 test.SetCall(true, false);
-                Require(opened[5].Closed && !test.Testing && !Shown(button) && !Shown(live), "a call takes the mic");
+                Require(opened[5].Closed && !test.Testing && !Shown(row), "a call takes the mic");
                 Click();
                 Require(opened.Count == 6, "no test during a call");
                 test.SetCall(true, true);
                 Require(opened.Count == 7 && !opened[6].Test && test.Watching && !test.Testing, "only read the level during a call");
-                await Until(() => wave.Data.ToString() != flat, "show the level during a call");
-                Require(Shown(live) && !Shown(stop) && !Shown(time) && !Shown(button), "only the wave during a call");
+                await Until(() => Lit() > 0, "show the level during a call");
+                Require(Shown(row) && !Shown(time) && !Shown(button), "only the bars during a call");
                 await Task.Delay(700);
                 await Check.Render(window, @"obj\mic-call.png");
                 test.SetCall(false, false);
-                Require(opened[6].Closed && Shown(button) && !Shown(live) && text.Text == MicTest.Idle, "clear after the call");
+                Require(opened[6].Closed && Shown(row) && Shown(button) && text.Text == MicTest.Idle, "clear after the call");
 
                 // The test time starts only once the mic is open.
                 FakeMic.Slow = true;
@@ -233,6 +247,7 @@ namespace Sideplay
                 Click();
                 await Until(() => text.Text == MicTest.Explain(FakeMic.Code), "explain a blocked mic");
                 await Check.Render(window, @"obj\mic-blocked.png");
+                await Check.Render(window, @"obj\mic-blocked-150.png", 1.5);
                 Require(!test.Testing && opened.All(m => m.Closed), "failure closes the mic");
                 FakeMic.Broken = false;
                 Click();

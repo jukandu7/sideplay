@@ -322,7 +322,7 @@ namespace Sideplay
             window.Hide();
         }
 
-        internal static async Task Render(Window window, string path)
+        internal static async Task Render(Window window, string path, double scale = 1)
         {
             {
                 var body = (FrameworkElement)window.Content;
@@ -331,7 +331,7 @@ namespace Sideplay
                 body.Arrange(new Rect(0, 0, 480, height));
                 body.UpdateLayout();
                 await Dispatcher.Yield(DispatcherPriority.Background);
-                var bitmap = new RenderTargetBitmap(480, height, 96, 96, PixelFormats.Pbgra32);
+                var bitmap = new RenderTargetBitmap((int)(480 * scale), (int)(height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
                 bitmap.Render(body);
                 var encoder = new PngBitmapEncoder();
                 encoder.Frames.Add(BitmapFrame.Create(bitmap));
