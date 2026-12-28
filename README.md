@@ -21,7 +21,9 @@ Click **X** to keep listening in the background. To quit, right-click the Sidepl
 <details>
 <summary>Can I use my PC headphones and microphone for phone calls?</summary>
 
-Yes, for regular phone calls. Windows handles the call, not Sideplay. During a call, choose your PC in your phone’s audio list. **Phone Link** may pop up because Windows can use it for calls.
+Yes, for regular phone calls, but you currently need Microsoft’s **Phone Link** app. Set it up with your phone and keep its **Calls** setting on. Without it, calls stay on your phone.
+
+During a call, choose your PC in your phone’s audio list. Windows handles the call, not Sideplay, and Phone Link pops up on each call.
 
 - **Discord on iPhone doesn’t work yet.** When you choose your PC, the audio jumps back to the iPhone, even with Sideplay closed.
 - To change your mic, expand **Call audio** in Sideplay and pick one from the list. **This changes the default mic for all your Windows apps**, and Windows remembers it. The list also follows changes you make in Windows sound settings.
