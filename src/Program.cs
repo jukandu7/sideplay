@@ -10,7 +10,7 @@ using System.Windows.Markup;
 
 [assembly: AssemblyTitle("Sideplay")]
 [assembly: AssemblyDescription("Bluetooth audio receiver")]
-[assembly: AssemblyVersion("1.4.6.0")]
+[assembly: AssemblyVersion("1.4.7.0")]
 
 namespace Sideplay
 {
@@ -105,6 +105,7 @@ namespace Sideplay
                     string problem = removing ? CallRemoval.Finish(args) : null;
                     var app = new Application();
                     var window = LoadWindow();
+                    if (CallSetup.HasIdentity()) TaskbarPin.Attach(window);
                     bool connectOnce = !startInTray && Array.Exists(args, arg => arg == "--connect");
                     using (var panel = new PanelController(window, connectOnce: connectOnce, callProblem: problem, memory: new LastSession()))
                     {

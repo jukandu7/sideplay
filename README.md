@@ -122,6 +122,6 @@ The x64 executable targets Windows 10 build 19041 or later with .NET Framework 4
 .\build.ps1 -Check
 ```
 
-The first command produces a standalone `bin\Sideplay.exe`. The check simulates Android and iPhone selection, switching, reconnection, tray behavior, call setup, call handling and the mic test. It also reads the real paired playback sources, default output, microphone list and Windows call state, sets the default microphone to the one already in use, and renders the panel offscreen to `obj\preview.png` and sample waves to `obj\waves.png`. It never opens a Bluetooth playback connection or a microphone, installs the call package, registers for calls or asks for administrator rights. The local preview can contain your device names. Both output folders are ignored by Git.
+The first command produces a standalone `bin\Sideplay.exe`. The check simulates Android and iPhone selection, switching, reconnection, tray behavior, taskbar grouping, call setup, call handling and the mic test. It also reads the real paired playback sources, default output, microphone list and Windows call state, sets the default microphone to the one already in use, and renders the panel offscreen to `obj\preview.png` and sample waves to `obj\waves.png`. It never opens a Bluetooth playback connection or a microphone, installs the call package, registers for calls or asks for administrator rights. The local preview can contain your device names. Both output folders are ignored by Git.
 
 </details>

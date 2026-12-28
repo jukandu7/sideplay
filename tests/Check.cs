@@ -24,6 +24,7 @@ namespace Sideplay
                     CheckWave();
                     CheckStartup();
                     CheckReconnectPreference();
+                    PinTests.Run();
                     await ReceiverTests.Run();
                     await CallTests.Run();
                     await LinkTests.Run();
