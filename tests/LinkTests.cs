@@ -143,13 +143,14 @@ namespace Sideplay
             CallInfo Info(string id, bool live, bool here, bool talking) => new CallInfo(id, live, here, talking);
 
             Require(Play(20, Info("a", false, false, false)).Length == 0, "never ask while it rings");
-            Require(Play(10, Info("a", true, false, true)).SequenceEqual(new[] { 0, 1, 2, 3.5, 5 }), "ask when answered, a few times, then stop");
+            Require(Play(10, Info("a", true, false, true)).SequenceEqual(new[] { 0, 1, 2, 3.5, 5, 8 }), "ask when answered, a few times, then stop");
             Require(Play(3, null).Length == 0, "ended");
-            Require(Play(20, Info("a", true, false, false)).SequenceEqual(new[] { 0.0 }), "ask once while dialing, also for a reused ID");
+            Require(Play(20, Info("a", true, false, false)).SequenceEqual(new[] { 0, 1, 2, 3.5, 5, 8 }), "the same while dialing, also for a reused ID");
             Require(Play(1.25, Info("a", true, false, true)).SequenceEqual(new[] { 0.0, 1 }), "ask again when it connects");
-            Require(Play(1, Info("a", true, true, true)).Length == 0 && Play(10, Info("a", true, false, true)).Length == 0, "never again after it was here");
+            Require(Play(1, Info("a", true, true, true)).Length == 0 && Play(1, Info("a", true, false, true)).SequenceEqual(new[] { 0.0 }), "ask again when it bounces back at once");
+            Require(Play(4, Info("a", true, true, true)).Length == 0 && Play(10, Info("a", true, false, true)).Length == 0, "never again after it stayed here");
             Require(Play(1, null).Length == 0 && Play(5, Info("a", true, false, true)).Length == 0, "a short gap is not a new call");
-            Require(Play(10, Info("b", false, false, false)).Length == 0 && Play(1, Info("b", true, true, true)).Length == 0 &&
+            Require(Play(10, Info("b", false, false, false)).Length == 0 && Play(4, Info("b", true, true, true)).Length == 0 &&
                 Play(6, Info("b", true, false, true)).Length == 0, "a call answered here is left alone");
             mover.Due(Call("late"), TimeSpan.FromSeconds(clock));
             Require(mover.Due(Call("late"), TimeSpan.FromSeconds(clock + 4)).Length == 1 && mover.Due(Call("late"), TimeSpan.FromSeconds(clock + 4.1)).Length == 0,
@@ -179,6 +180,7 @@ namespace Sideplay
                 int asked = first.Moves;
                 first.Now = Call("1", here: true);
                 await Until(() => link.State == CallState.Here, "on this PC");
+                await Task.Delay(250);
                 asked = first.Moves;
                 first.Now = Call("1");
                 await Until(() => link.State == CallState.OnPhone, "moved back");
@@ -189,6 +191,7 @@ namespace Sideplay
 
                 first.Now = Call("2", here: true);
                 await Until(() => link.State == CallState.Here, "answered here");
+                await Task.Delay(250);
                 first.Now = Call("2");
                 await Until(() => link.State == CallState.OnPhone, "picked the phone");
                 first.Now = Call("3", live: false);

@@ -8,11 +8,12 @@ namespace Sideplay
     // own speaker and ignores a request made while the call is still being set up.
     internal sealed class CallMover
     {
-        private static readonly double[] Tries = { 0, 1, 2, 3.5, 5 };
+        private static readonly double[] Tries = { 0, 1, 2, 3.5, 5, 8 };
 
         private sealed class Track
         {
-            internal TimeSpan First, Seen, Talking;
+            internal TimeSpan First, Seen, From;
+            internal TimeSpan? Here;
             internal bool Asked, Talks, Done;
             internal int Next;
             internal string Detail;
@@ -51,23 +52,26 @@ namespace Sideplay
                 track.Detail = call.Detail;
                 CallLog.Write($"call at {Age(call.Id, now)}: {call.Detail}");
             }
-            // Once it has been here, the user's later choice stands.
-            if (call.Here) track.Done = true;
+            if (call.Here)
+            {
+                // Apps can take a call back at once. After a while here, a move away is the user's choice.
+                track.Here = track.Here ?? now;
+                if (now - track.Here >= After(3)) track.Done = true;
+                return false;
+            }
+            track.Here = null;
             if (track.Done || !call.Live) return false;
-            if (!call.Talking)
+            // Some app calls stay "dialing" until they end, so both states get every try.
+            if (!track.Asked || call.Talking && !track.Talks)
             {
-                if (track.Asked) return false;
-                return track.Asked = true;
+                track.Asked = true;
+                track.Talks = call.Talking;
+                track.From = now;
+                track.Next = 0;
             }
-            if (!track.Talks)
-            {
-                track.Talks = true;
-                track.Talking = now;
-            }
-            if (now - track.Talking < After(Tries[track.Next])) return false;
+            if (track.Next == Tries.Length || now - track.From < After(Tries[track.Next])) return false;
             // After a slow check, ask once and not for every missed turn.
-            while (track.Next < Tries.Length && now - track.Talking >= After(Tries[track.Next])) track.Next++;
-            track.Done = track.Next == Tries.Length;
+            while (track.Next < Tries.Length && now - track.From >= After(Tries[track.Next])) track.Next++;
             return true;
         }
     }
