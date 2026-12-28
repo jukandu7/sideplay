@@ -35,6 +35,7 @@ Yes, on Windows 11. Regular calls, FaceTime calls and TikTok calls from an iPhon
 - To change your mic, expand **Call audio** in Sideplay and pick one from the list. **This changes the default mic for all your Windows apps**, and Windows remembers it. The list also follows changes you make in Windows sound settings.
 - **Call audio** shows whether a call is on this PC or on the phone. The tray tooltip shows **Call active**. During a call on this PC, the main sound wave also follows the other person’s voice.
 - To check your mic, click **Test mic** under **Call audio** and speak. The bars light up when your mic hears you, and Sideplay tells you whether it hears you. Click **Stop** when you’re done, or wait 15 seconds, and Sideplay plays your voice back once. Hiding the window or getting a call ends the test without playback. During a call on this PC, the bars show your mic level by themselves.
+- If **Call audio** says **Needs attention**, the text below it says what to try. A Windows update from December 8, 2026 [can stop calls while the phone still connects](https://learn.microsoft.com/en-us/windows/release-health/resolved-issues-windows-11-26h2). Updates from December 11 or later fix that.
 - Use headphones to avoid echo.
 
 Windows carries the call and uses its default mic. Sideplay opens your mic only while you run **Test mic**. The test keeps up to 15 seconds in memory, plays them back once and then deletes them. Nothing is saved to disk or sent anywhere. During a call, Sideplay only reads the mic’s loudness.
@@ -91,7 +92,7 @@ If you reconnect manually, Sideplay waits up to two seconds for Windows to relea
 
 The wave follows your phone’s real audio level. Louder sound makes it taller. New sound starts beside the phone and travels to the headphones in about two seconds. A still row of dots means silence. If the reading stays exactly the same for eight seconds, the wave settles. Sideplay checks for a fresh meter if the reading freezes or falls silent. Metering pauses when the window is minimized or hidden. Sideplay still checks the Bluetooth connection every five seconds.
 
-Sideplay makes no recordings. It remembers the last phone you used, only on this PC, so it can reconnect. It also keeps a short list of recent connection steps in `%LOCALAPPDATA%\Sideplay\steps.log` for troubleshooting, without names, numbers or addresses. Windows handles pairing and playback.
+Sideplay makes no recordings. It remembers the last phone you used, only on this PC, so it can reconnect. It also keeps a short list of recent connection steps in `%LOCALAPPDATA%\Sideplay\steps.log` for troubleshooting, with the Windows build and error codes but without names, phone numbers or addresses. Windows handles pairing and playback.
 
 </details>
 

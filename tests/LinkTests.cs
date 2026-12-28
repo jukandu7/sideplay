@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -25,6 +26,7 @@ namespace Sideplay
         private volatile bool registered;
         internal volatile CallInfo[] Now = new CallInfo[0];
         internal volatile bool Hang, Broken, ConnectFails, NoLine;
+        internal volatile Exception ConnectError, LineError;
         internal DeviceAccessStatus Access = DeviceAccessStatus.Allowed;
         internal int Moves, Registers, Reads, SlowRegister;
 
@@ -32,8 +34,8 @@ namespace Sideplay
         public Task<DeviceAccessStatus> Request() => Task.FromResult(Access);
         public void Register() { Thread.Sleep(SlowRegister); Interlocked.Increment(ref Registers); registered = true; }
         public void Unregister() => registered = false;
-        public Task<bool> Connect() => Task.FromResult(!ConnectFails);
-        public Task<bool> FindLine() => Task.FromResult(!NoLine);
+        public Task<bool> Connect() => ConnectError != null ? Task.FromException<bool>(ConnectError) : Task.FromResult(!ConnectFails);
+        public Task<bool> FindLine() => LineError != null ? Task.FromException<bool>(LineError) : Task.FromResult(!NoLine);
         public Task<string> Move(string call) { Interlocked.Increment(ref Moves); return Task.FromResult("Simulated"); }
 
         public Task<CallInfo[]> Calls()
@@ -74,6 +76,7 @@ namespace Sideplay
             await CheckWave();
             await CheckCalls();
             await CheckFailures();
+            await CheckSteps();
             await CheckPanel();
             await CheckMedia();
         }
@@ -313,6 +316,44 @@ namespace Sideplay
             closing.Dispose();
             Require(clock.ElapsedMilliseconds < 1000 && !stuck.Registered, "exit is quick while Windows hangs");
             Console.WriteLine("Simulated refusals, timeouts, recovery, late registration and quick exit passed.");
+        }
+
+        // The log names the failing step and its code, and never the message.
+        private static async Task CheckSteps()
+        {
+            async Task Expect(Func<string, ICallPhone> open, string problem, params string[] steps)
+            {
+                CallLog.Location = Path.Combine(Path.GetTempPath(), "SideplayTest-" + Guid.NewGuid().ToString("N"), "steps.log");
+                try
+                {
+                    using (var link = Link(open))
+                    {
+                        link.Follow("a");
+                        await Until(() => link.State == CallState.Problem, "give up on: " + steps.Last());
+                        Require(link.Problem == problem, "text for: " + steps.Last());
+                    }
+                    // Without the date and time.
+                    var lines = File.ReadAllLines(CallLog.Location).Select(l => l.Substring(24)).ToArray();
+                    var wanted = steps.Concat(new[] { "call setup: try 2" }).Concat(steps).Concat(new[] { "call setup: try 3" })
+                        .Concat(steps).Concat(new[] { "call setup: gave up" });
+                    Require(lines.SequenceEqual(wanted), "log for: " + steps.Last() + ", got: " + string.Join(" | ", lines));
+                }
+                finally
+                {
+                    if (Directory.Exists(Path.GetDirectoryName(CallLog.Location))) Directory.Delete(Path.GetDirectoryName(CallLog.Location), true);
+                    CallLog.Location = null;
+                }
+            }
+            Exception Error() => new System.Runtime.InteropServices.COMException("Secret name", unchecked((int)0x8007048F));
+            await Expect(id => null, CallLink.NotOffered, "open: no call device");
+            await Expect(id => throw Error(), CallLink.Failed, "open failed 0x8007048F");
+            await Expect(id => new FakePhone { SlowRegister = 400 }, CallLink.Failed, "access Allowed", "call setup: register failed 0x80131505");
+            await Expect(id => new FakePhone { ConnectFails = true }, CallLink.NoConnection, "access Allowed", "connect refused");
+            await Expect(id => new FakePhone { ConnectError = Error() }, CallLink.NoConnection, "access Allowed", "connect failed 0x8007048F");
+            await Expect(id => new FakePhone { NoLine = true }, CallLink.Failed, "access Allowed", "connect ok", "line not found");
+            await Expect(id => new FakePhone { LineError = Error() }, CallLink.Failed, "access Allowed", "connect ok", "line failed 0x8007048F");
+            await Expect(id => new FakePhone { Broken = true }, CallLink.Failed, "access Allowed", "connect ok", "line ok", "call check failed 0x80131509");
+            Console.WriteLine("Simulated call setup log, retries and problem texts passed.");
         }
 
         private static async Task CheckPanel()

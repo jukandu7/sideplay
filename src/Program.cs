@@ -11,7 +11,7 @@ using System.Windows.Markup;
 
 [assembly: AssemblyTitle("Sideplay")]
 [assembly: AssemblyDescription("Bluetooth audio receiver")]
-[assembly: AssemblyVersion("1.4.19.0")]
+[assembly: AssemblyVersion("1.4.20.0")]
 
 namespace Sideplay
 {
@@ -67,6 +67,17 @@ namespace Sideplay
             catch (Exception ex) { return "unreadable 0x" + ex.HResult.ToString("X8"); }
         }
 
+        // Some Windows updates break or repair calls, so the log names the build.
+        private static string WindowsBuild()
+        {
+            try
+            {
+                using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+                    return key.GetValue("CurrentBuild") + "." + key.GetValue("UBR");
+            }
+            catch (Exception) { return "unknown"; }
+        }
+
         [STAThread]
         static int Main(string[] args)
         {
@@ -83,7 +94,7 @@ namespace Sideplay
             // Calls need the identity from the package entry. Without it, music works as usual.
             if (!removing && CallSetup.ShouldRelaunch(args, new CallSetup().Read()) && CallSetup.Relaunch(args)) return 0;
             CallLog.Location = CallLog.Default;
-            CallLog.Write("start " + Assembly.GetExecutingAssembly().GetName().Version.ToString(3));
+            CallLog.Write("start " + Assembly.GetExecutingAssembly().GetName().Version.ToString(3) + ", Windows " + WindowsBuild());
             var next = Run(args, removing, out bool wasConnected);
             CallLog.Write("exit");
             if (next == AfterExit.Reopen) Reopen(wasConnected ? new[] { "--connect" } : new string[0]);

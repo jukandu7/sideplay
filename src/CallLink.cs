@@ -44,6 +44,14 @@ namespace Sideplay
         internal const string Denied = "Another app, such as Phone Link, handles this phone’s calls. Turn off Calls there, then reconnect.";
         internal const string Refused = "Windows didn’t allow access to this phone’s calls. Music still works.";
         internal const string Failed = "Couldn’t connect to this phone’s calls. Music still works. To try again, disconnect and reconnect.";
+        internal const string NotOffered = "Windows doesn’t offer calls for this phone. Music still works. Removing the phone in Windows and pairing it again may help.";
+        internal const string NoConnection = "Windows couldn’t connect to this phone’s calls. Music still works. Install any Windows updates, restart this PC, then reconnect.";
+
+        // A step that failed and is already in the log. The message is for the panel.
+        private sealed class StepFailed : Exception
+        {
+            internal StepFailed(string text) : base(text) { }
+        }
 
         private readonly Action<Action> post;
         private readonly Func<string, Task<ICallPhone>> open;
@@ -117,11 +125,13 @@ namespace Sideplay
                     if (refused != null) Report(current, CallState.Problem, refused);
                     return;
                 }
-                catch (Exception) when (!current.IsCancellationRequested)
+                catch (Exception ex) when (!current.IsCancellationRequested)
                 {
+                    if (!(ex is StepFailed)) CallLog.Write("call setup failed", ex);
                     if (tries >= 3)
                     {
-                        Report(current, CallState.Problem, Failed);
+                        CallLog.Write("call setup: gave up");
+                        Report(current, CallState.Problem, ex is StepFailed ? ex.Message : Failed);
                         return;
                     }
                     Report(current, CallState.Connecting);
@@ -129,6 +139,7 @@ namespace Sideplay
                 catch (Exception) { return; }
                 try { await Task.Delay(retry, current.Token); }
                 catch (OperationCanceledException) { return; }
+                CallLog.Write("call setup: try " + (tries + 1));
             }
         }
 
@@ -136,8 +147,10 @@ namespace Sideplay
         {
             var token = current.Token;
             token.ThrowIfCancellationRequested();
-            var phone = await Within(Task.Run(() => open(id)), token);
-            var access = await Within(Task.Run(phone.Request), token);
+            var phone = await Step("open", Within(Task.Run(() => open(id)), token), token);
+            if (phone == null) throw Fail("open: no call device", NotOffered);
+            var access = await Step("access", Within(Task.Run(phone.Request), token), token);
+            CallLog.Write("access " + access);
             if (access == DeviceAccessStatus.DeniedBySystem) return Denied;
             if (access != DeviceAccessStatus.Allowed) return Refused;
             Task registering = Task.CompletedTask;
@@ -148,14 +161,16 @@ namespace Sideplay
                     if (phone.Registered) phone.Unregister();
                     phone.Register();
                 });
-                await Within(registering, token);
-                if (!await Within(Task.Run(phone.Connect), token)) throw new InvalidOperationException("Calls did not connect");
-                for (int looks = 1; !await Within(Task.Run(phone.FindLine), token); looks++)
+                await Step("call setup: register", Done(Within(registering, token)), token);
+                if (!await Step("connect", Within(Task.Run(phone.Connect), token), token, NoConnection)) throw Fail("connect refused", NoConnection);
+                CallLog.Write("connect ok");
+                for (int looks = 1; !await Step("line", Within(Task.Run(phone.FindLine), token), token); looks++)
                 {
-                    if (looks >= 5) throw new InvalidOperationException("No phone line");
+                    if (looks >= 5) throw Fail("line not found", Failed);
                     await Task.Delay(interval, token);
                 }
-                await Watch(phone, current, ready);
+                CallLog.Write("line ok");
+                await Step("call check", Done(Watch(phone, current, ready)), token);
                 return null;
             }
             finally
@@ -166,6 +181,25 @@ namespace Sideplay
                 catch (Exception) { }
             }
         }
+
+        private static StepFailed Fail(string step, string text)
+        {
+            CallLog.Write(step);
+            return new StepFailed(text);
+        }
+
+        // Notes which step failed and its code. A disconnect meanwhile is no failure.
+        private static async Task<T> Step<T>(string name, Task<T> work, CancellationToken token, string text = Failed)
+        {
+            try { return await work; }
+            catch (Exception ex) when (!token.IsCancellationRequested)
+            {
+                CallLog.Write(name + " failed", ex);
+                throw new StepFailed(text);
+            }
+        }
+
+        private static async Task<bool> Done(Task work) { await work; return true; }
 
         private async Task Watch(ICallPhone phone, CancellationTokenSource current, Action ready)
         {

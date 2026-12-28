@@ -37,12 +37,12 @@ namespace Sideplay
             return group;
         }
 
+        // Null when Windows lists no call device for this phone.
         internal static async Task<ICallPhone> Open(string source)
         {
             string id = await Find(source);
             var device = id == null ? null : PhoneLineTransportDevice.FromId(id);
-            if (device == null) throw new InvalidOperationException("This phone offers no calls");
-            return new CallPhone(device);
+            return device == null ? null : new CallPhone(device);
         }
 
         // Undo registrations left by a crash.
