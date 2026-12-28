@@ -43,7 +43,7 @@ namespace Sideplay
         internal CallPanel(Window window, Action changed, Func<bool> isCallActive = null,
                            Func<Task<MicList>> listMics = null, Action<string> setMic = null, TimeSpan? interval = null,
                            CallSetup setup = null, CallLink link = null, Action reopen = null, Action remove = null,
-                           Func<bool, IMicLevel> openMic = null, string trouble = null)
+                           Func<bool, IMicLevel> openMic = null, string trouble = null, Func<MicClip, IMicPlayer> playMic = null)
         {
             this.window = window;
             this.changed = changed;
@@ -69,7 +69,7 @@ namespace Sideplay
             if (link != null) link.Changed += LinkChanged;
             mics.SelectionChanged += MicPicked;
             ((Button)window.FindName("CallOptions")).Click += (s, e) => Toggle();
-            test = new MicTest(window, details, openMic);
+            test = new MicTest(window, details, openMic, play: playMic) { Shown = LockMics };
             Paint();
             if (trouble != null) Toggle();
             MediaDevice.DefaultAudioCaptureDeviceChanged += InputChanged;
@@ -204,16 +204,23 @@ namespace Sideplay
                 mics.ItemsSource = found?.Items;
                 mics.SelectedItem = found?.Items.FirstOrDefault(m =>
                     string.Equals(m.Id, found.CurrentId, StringComparison.OrdinalIgnoreCase));
-                mics.IsEnabled = found?.Items.Length > 0;
+                LockMics();
             }
             finally { loading = false; }
+        }
+
+        // The mic stays the same until a test and its playback are over.
+        private void LockMics()
+        {
+            if (test.Busy) mics.IsDropDownOpen = false;
+            mics.IsEnabled = mics.Items.Count > 0 && !changing && !test.Busy;
         }
 
         private async void MicPicked(object sender, SelectionChangedEventArgs args)
         {
             if (disposed || loading || changing || !(mics.SelectedItem is Microphone mic)) return;
             changing = true;
-            mics.IsEnabled = false;
+            LockMics();
             bool failed = false;
             try { await Task.Run(() => setMic(mic.Id)); }
             catch (Exception) { failed = true; }

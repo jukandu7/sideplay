@@ -137,7 +137,7 @@ namespace Sideplay
                     writes++;
                     if (fail) throw new InvalidOperationException("Simulated failure");
                     current = id;
-                }, TimeSpan.FromHours(1), new FakeSetup()))
+                }, TimeSpan.FromHours(1), new FakeSetup(), openMic: MicTests.Pretend, playMic: MicTests.PretendPlay))
             {
                 await panel.RefreshMics();
                 Require(Selected() == "usb" && picker.IsEnabled && details.Visibility == Visibility.Collapsed, "show the Windows default");
@@ -173,6 +173,38 @@ namespace Sideplay
                 list = () => throw new InvalidOperationException("Simulated failure");
                 await panel.RefreshMics();
                 Require(!picker.IsEnabled && writes == 3, "unreadable list");
+                list = List;
+                await panel.RefreshMics();
+
+                // A mic test locks the list until it is over.
+                window.ShowActivated = false;
+                window.ShowInTaskbar = false;
+                window.Opacity = 0;
+                window.Show();
+                var test = (Button)window.FindName("MicTest");
+                void Test() => test.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                window.UpdateLayout();
+                double height = details.ActualHeight;
+                picker.IsDropDownOpen = true;
+                Test();
+                Require(!picker.IsDropDownOpen && !picker.IsEnabled && (string)test.Content == "Stop", "a test closes and locks the list");
+                await panel.RefreshMics();
+                window.UpdateLayout();
+                Require(!picker.IsEnabled && Selected() == "usb" && details.ActualHeight == height, "a refresh keeps it locked and nothing moves");
+                await Check.Render(window, @"obj\mic-locked.png");
+                Test();
+                Require(picker.IsEnabled && (string)test.Content == "Test mic", "open again after the test");
+                MicTests.Speak(true);
+                Test();
+                await Until(() => ((TextBlock)window.FindName("MicResult")).Text == MicTest.Heard);
+                Test();
+                Require(!picker.IsEnabled && (string)test.Content == "Stop", "locked during the playback too");
+                Test();
+                Require(picker.IsEnabled, "open again after the playback");
+                MicTests.Speak(false);
+                Test();
+                window.Hide();
+                Require(picker.IsEnabled, "hiding opens it again");
                 Toggle();
                 Require(details.Visibility == Visibility.Collapsed, "collapse");
             }

@@ -148,6 +148,9 @@
           </Border>
         </Popup>
       </Grid>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Picker" Property="Opacity" Value=".5"/></Trigger>
+      </ControlTemplate.Triggers>
     </ControlTemplate>
   </Window.Resources>
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="#10131C">

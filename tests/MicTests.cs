@@ -30,6 +30,12 @@ namespace Sideplay
             public void Dispose() => Closed = true;
         }
 
+        internal static IMicLevel Pretend(bool test) => new FakeMic(test) { Clip = test ? Voice(100) : null };
+
+        // Speech, and a playback that lasts until it is stopped.
+        internal static void Speak(bool loud) => FakeMic.Now = loud ? .4f : 0;
+        internal static IMicPlayer PretendPlay(MicClip clip) => new FakePlayer { Clip = clip };
+
         private sealed class FakePlayer : IMicPlayer
         {
             internal MicClip Clip;
@@ -228,9 +234,10 @@ namespace Sideplay
             var opened = new List<FakeMic>();
             var players = new List<FakePlayer>();
             FakeMic.Now = 0;
+            string mic1 = "one";
             using (var test = new MicTest(window, area, real => { var mic = new FakeMic(real); if (real) mic.Clip = Voice(100); opened.Add(mic); return mic; },
                 TimeSpan.FromMilliseconds(2500), TimeSpan.FromMilliseconds(250), TimeSpan.FromMilliseconds(60),
-                heard => { Require(opened.Last().Closed, "the mic closes before playback"); var player = new FakePlayer { Clip = heard }; players.Add(player); return player; }))
+                heard => { Require(opened.Last().Closed, "the mic closes before playback"); var player = new FakePlayer { Clip = heard }; players.Add(player); return player; }, () => mic1))
             {
                 window.Show();
                 area.Visibility = Visibility.Visible;
@@ -246,7 +253,7 @@ namespace Sideplay
                 window.UpdateLayout();
                 Require(button.TranslatePoint(new Point(), area).X == left && Top(button) == idle && area.ActualHeight == height, "nothing moves when a test starts");
                 await Until(() => text.Text == MicTest.Quiet, "warn about silence");
-                foreach (var message in new[] { MicTest.Opening, MicTest.Listening, MicTest.Heard, MicTest.Quiet, MicTest.Faint, MicTest.Playing })
+                foreach (var message in new[] { MicTest.Opening, MicTest.Listening, MicTest.Heard, MicTest.Quiet, MicTest.Faint, MicTest.Playing, MicTest.Changed })
                 {
                     var line = new TextBlock { Style = text.Style, FontFamily = window.FontFamily, Text = message };
                     line.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
@@ -278,10 +285,14 @@ namespace Sideplay
                 Require(!test.Testing && opened.Count == 2 && opened[1].Closed && players.Count == 1 && opened[1].Clip.Frames == 0, "stop button, too early for a playback");
                 Click();
                 for (int i = 0; i < 3; i++) test.MicChanged();
-                Require(opened.Count == 3, "wait for the changes to settle");
-                await Until(() => opened.Count == 4, "reopen");
-                await Task.Delay(150);
-                Require(opened.Count == 4 && opened[2].Closed && !opened[3].Closed && test.Testing, "follow another mic");
+                await Task.Delay(200);
+                Require(opened.Count == 3 && test.Testing, "late news about the same mic changes nothing");
+                mic1 = "two";
+                for (int i = 0; i < 3; i++) test.MicChanged();
+                await Until(() => !test.Testing, "another mic ends the test");
+                Require(opened.Count == 3 && opened[2].Closed && opened[2].Clip.Frames == 0 && players.Count == 1 && text.Text == MicTest.Changed, "no playback of a test that was cut off");
+                Click();
+                Require(opened.Count == 4 && test.Testing, "test the new mic");
                 window.Hide();
                 Require(opened[3].Closed && !test.Testing, "hiding the window closes the mic");
                 window.Show();
@@ -299,6 +310,11 @@ namespace Sideplay
                 test.SetCall(true, true);
                 Require(opened.Count == 7 && !opened[6].Test && test.Watching && !test.Testing, "only read the level during a call");
                 await Until(() => Lit() > 0, "show the level during a call");
+                int before7 = opened.Count;
+                test.MicChanged();
+                await Until(() => opened.Count == before7 + 1, "follow another mic during a call");
+                Require(opened[6].Closed, "close the old one");
+                opened.RemoveAt(6);
                 Require(Shown(row) && !Shown(time) && !Shown(button), "only the bars during a call");
                 await Task.Delay(700);
                 await Check.Render(window, @"obj\mic-call.png");

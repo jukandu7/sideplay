@@ -34,6 +34,7 @@ namespace Sideplay
         internal const string Quiet = "No sound. Unmute it or pick another mic.";
         internal const string Faint = "Very faint. Speak closer or try another mic.";
         internal const string Playing = "Playing it back…";
+        internal const string Changed = "Your mic changed. Try again.";
         internal const string InCall = "What your mic picks up on this call.";
 
         private readonly Window window;
@@ -51,7 +52,8 @@ namespace Sideplay
         private IMicLevel level;
         private IMicPlayer player;
         private MicClip clip;
-        private string outcome;
+        private readonly Func<string> current;
+        private string outcome, tested;
         private SpeechCheck speech = new SpeechCheck();
         // Changing the mic raises several Windows events in a row.
         private readonly DispatcherTimer settle;
@@ -60,12 +62,16 @@ namespace Sideplay
         // True only while Sideplay itself holds the microphone open.
         internal bool Testing { get; private set; }
         internal bool Replaying => player != null;
+        internal bool Busy => Testing || Replaying;
+        // Raised whenever the row is drawn again, so Busy may have changed.
+        internal Action Shown;
         internal bool Watching => level != null;
 
         internal MicTest(Window window, FrameworkElement area, Func<bool, IMicLevel> open = null,
                          TimeSpan? limit = null, TimeSpan? patience = null, TimeSpan? settle = null,
-                         Func<MicClip, IMicPlayer> play = null)
+                         Func<MicClip, IMicPlayer> play = null, Func<string> current = null)
         {
+            this.current = current ?? (() => DefaultMic.Read(0));
             this.play = play ?? (heard => new MicPlayer(heard));
             this.window = window;
             this.area = area;
@@ -131,17 +137,24 @@ namespace Sideplay
         {
             row.Visibility = call && level == null ? Visibility.Collapsed : Visibility.Visible;
             button.Visibility = call ? Visibility.Collapsed : Visibility.Visible;
-            bool busy = Testing || Replaying;
+            bool busy = Busy;
             time.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
             button.Content = busy ? "Stop" : "Test mic";
             AutomationProperties.SetName(button, Testing ? "Stop mic test" : Replaying ? "Stop playback" : "Test mic");
             button.Background = busy ? (Brush)window.Resources["Mint"] : quiet;
             button.Foreground = busy ? new SolidColorBrush(Color.FromRgb(12, 38, 44)) : (Brush)window.Resources["Mint"];
+            Shown?.Invoke();
         }
 
         private void Count(double left) => time.Text = Math.Max(0, Math.Ceiling(left)) + " s";
 
-        // Follow a new default microphone. A burst of changes opens it once.
+        private string Current()
+        {
+            try { return current(); }
+            catch (Exception) { return null; }
+        }
+
+        // The default microphone may have changed. Several Windows events count as one.
         internal void MicChanged()
         {
             if (disposed) return;
@@ -155,6 +168,13 @@ namespace Sideplay
         {
             settle.Stop();
             if (level == null) return;
+            if (Testing)
+            {
+                // The news can also be about a pick just before the test.
+                if (Current() != tested) Stop(Changed);
+                return;
+            }
+            // A call goes on, so its bars follow the new mic.
             Close();
             Open();
         }
@@ -187,6 +207,7 @@ namespace Sideplay
             clock.Reset();
             Say(Testing ? Opening : InCall);
             Count(limit.TotalSeconds);
+            if (Testing) tested = Current();
             level = open(Testing);
             clip = level.Clip;
         }
