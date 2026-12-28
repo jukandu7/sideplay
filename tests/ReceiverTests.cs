@@ -162,6 +162,10 @@ namespace Sideplay
             Require(!signal.Observe(.3f, TimeSpan.FromSeconds(8)), "steady audio");
             Require(!signal.Observe(0, TimeSpan.FromSeconds(11)), "short gap");
             Require(signal.Observe(0, TimeSpan.FromSeconds(12)) && signal.State == SignalState.Silent, "pause");
+            signal.Observe(.07f, TimeSpan.FromSeconds(13));
+            Require(!signal.Observe(.07f, TimeSpan.FromSeconds(20)), "allow sustained peaks");
+            Require(signal.Observe(.07f, TimeSpan.FromSeconds(21)) && signal.State == SignalState.Unchanged, "held meter");
+            Require(signal.Observe(.08f, TimeSpan.FromSeconds(22)) && signal.State == SignalState.Receiving, "meter moves again");
 
             var window = Program.LoadWindow();
             var reset = (Button)window.FindName("ResetAudio");

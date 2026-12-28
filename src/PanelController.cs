@@ -254,6 +254,7 @@ namespace Sideplay
             Get<System.Windows.Shapes.Path>("Signal").Opacity = connected ? 1 : .74;
             Get<TextBlock>("Hint").Text = scanning ? "Looking for paired audio sources…" :
                 silent ? $"Bluetooth is connected. If media is playing, select {Environment.MachineName} on your phone or try Reset audio." :
+                connected && wave.State == SignalState.Unchanged ? "The phone’s audio level hasn’t changed. If playback is silent, try Reset audio." :
                 receiving ? "Phone audio is reaching Windows. If you can’t hear it, check the output below and the volume mixer." : notice ??
                 (Phone == null ? "Pair your Android phone or iPhone in Windows Bluetooth settings, then refresh." :
                 "Hear your phone and game through the same headphones.");

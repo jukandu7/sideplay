@@ -26,11 +26,11 @@ Hear your phone and your game through the same headphones. Sideplay receives Blu
 
 If you press **Connect** right after disconnecting, Sideplay waits up to two seconds for Windows to release the old audio connection. It checks the new link for one second before showing **Connected**. If Windows reports success but the link closes during setup, Sideplay tries once more after three seconds.
 
-**Reconnect if dropped** saves your choice immediately for your Windows account. Sideplay remembers it across restarts and updates. Once you connect, it retries the same phone if the link drops, including during setup. Sideplay waits 3, 8, then 15 seconds between attempts. After that, it waits 30 seconds between attempts with no overall timeout. Reconnecting, unchecking the box, pressing **Cancel** or **Disconnect**, or exiting Sideplay stops retries. Sideplay starts disconnected each time.
+**Reconnect if dropped** saves your choice immediately for your Windows account. Sideplay remembers it across restarts and updates. Once you connect, it retries the same phone if the link drops, including during setup. Sideplay waits 3, 8, then 15 seconds between attempts. After that, it waits 30 seconds between attempts with no overall timeout. Reconnecting, unchecking the box, pressing **Cancel** or **Disconnect**, or exiting Sideplay stops retries. Sideplay starts disconnected by default.
 
 To switch phones, click **Disconnect**, select the other phone, then click **Connect**.
 
-**Connected** means Windows opened the Bluetooth link. While the window is visible and a phone meter is available, **Receiving audio** means a signal is reaching Windows. **No signal** appears after four seconds of silence, including when playback is paused.
+**Connected** means Windows opened the Bluetooth link. While the window is visible and a phone meter is available, **Receiving audio** means a signal is reaching Windows. **No signal** appears after four seconds of silence, including when playback is paused. If Windows reports an identical nonzero level for eight seconds, Sideplay shows **Connected** and lets the wave settle until the reading changes. A steady tone and a frozen meter can look alike.
 
 If media is playing but the wave stays flat, check the phone’s playback destination. If the PC is already selected, choose **Reset audio** in the app or tray menu to reopen the same phone’s media connection. This can briefly send audio back to the phone. If the wave is moving, check the Windows volume mixer and the output named in Sideplay.
 

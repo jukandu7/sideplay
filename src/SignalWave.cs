@@ -76,13 +76,15 @@ namespace Sideplay
         }
     }
 
-    internal enum SignalState { Unknown, Receiving, Silent }
+    internal enum SignalState { Unknown, Receiving, Silent, Unchanged }
 
     // A pause and a stalled stream both read zero. Report the level, never
     // disconnect on silence, and tolerate brief gaps between sounds.
     internal sealed class SignalMonitor
     {
         private TimeSpan lastSignal;
+        private TimeSpan lastChange;
+        private float lastPeak;
 
         internal SignalMonitor(TimeSpan start) { lastSignal = start; }
 
@@ -91,10 +93,17 @@ namespace Sideplay
         internal bool Observe(float peak, TimeSpan now)
         {
             var previous = State;
+            // Windows can hold the last nonzero sample when the source stops.
+            // A constant tone can also do this, so avoid assuming a disconnect.
+            if (peak != lastPeak)
+            {
+                lastPeak = peak;
+                lastChange = now;
+            }
             if (peak > 0)
             {
                 lastSignal = now;
-                State = SignalState.Receiving;
+                State = (now - lastChange).TotalSeconds >= 8 ? SignalState.Unchanged : SignalState.Receiving;
             }
             else if ((now - lastSignal).TotalSeconds >= 4)
                 State = SignalState.Silent;
@@ -185,8 +194,10 @@ namespace Sideplay
             {
                 float peak = meter.Read();
                 var now = clock.Elapsed;
-                if (history.Push(peak)) signal.Data = history.Draw(now.TotalSeconds);
-                if (monitor.Observe(peak, now)) SignalChanged?.Invoke();
+                bool changed = monitor.Observe(peak, now);
+                float level = monitor.State == SignalState.Unchanged ? 0 : peak;
+                if (history.Push(level)) signal.Data = history.Draw(now.TotalSeconds);
+                if (changed) SignalChanged?.Invoke();
             }
             catch (COMException)
             {
