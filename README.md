@@ -29,7 +29,7 @@ Yes, for regular phone calls on Windows 11. Calls need a one-time setup. Music w
 
 - Setup installs a small Windows package that points to the folder with **Sideplay.exe**. If you move the file, click **Set up calls** again. App updates in the same folder don’t need it.
 - **The call package is unsigned.** Microsoft intends unsigned packages for testing, so treat call support as experimental.
-- To undo setup, click **Remove call setup** under **Call audio**. Sideplay closes, and music still works when you open it again.
+- To undo setup, click **Remove call setup** under **Call audio**. Sideplay closes and reopens, and music still works. Setting up calls again needs the Windows prompt.
 - Calls from Android phones haven’t been tested.
 - **Discord on iPhone doesn’t work yet.** When you choose your PC, the audio jumps back to the iPhone, even with Sideplay closed.
 - To change your mic, expand **Call audio** in Sideplay and pick one from the list. **This changes the default mic for all your Windows apps**, and Windows remembers it. The list also follows changes you make in Windows sound settings.

@@ -41,7 +41,7 @@ namespace Sideplay
         internal CallPanel(Window window, Action changed, Func<bool> isCallActive = null,
                            Func<Task<MicList>> listMics = null, Action<string> setMic = null, TimeSpan? interval = null,
                            CallSetup setup = null, CallLink link = null, Action reopen = null, Action remove = null,
-                           Func<bool, IMicLevel> openMic = null)
+                           Func<bool, IMicLevel> openMic = null, string trouble = null)
         {
             this.window = window;
             this.changed = changed;
@@ -51,6 +51,7 @@ namespace Sideplay
             this.setup = setup ?? new CallSetup();
             this.link = link;
             this.reopen = reopen;
+            setupProblem = trouble;
             Setup = this.setup.Read();
             details = (FrameworkElement)window.FindName("CallDetails");
             summary = (TextBlock)window.FindName("CallSummary");
@@ -70,6 +71,7 @@ namespace Sideplay
             ((Button)window.FindName("CallOptions")).Click += (s, e) => Toggle();
             test = new MicTest(window, details, openMic);
             Paint();
+            if (trouble != null) Toggle();
             MediaDevice.DefaultAudioCaptureDeviceChanged += InputChanged;
             timer = new DispatcherTimer { Interval = interval ?? TimeSpan.FromSeconds(2) };
             timer.Tick += async (s, e) => await Check();

@@ -10,7 +10,7 @@ using System.Windows.Markup;
 
 [assembly: AssemblyTitle("Sideplay")]
 [assembly: AssemblyDescription("Bluetooth audio receiver")]
-[assembly: AssemblyVersion("1.4.4.0")]
+[assembly: AssemblyVersion("1.4.5.0")]
 
 namespace Sideplay
 {
@@ -37,15 +37,35 @@ namespace Sideplay
             }
         }
 
+        private const string ShowName = @"Local\Sideplay.Show.209C7FF8";
+        private static EventWaitHandle handover;
+
+        [DllImport("user32.dll")]
+        private static extern bool AllowSetForegroundWindow(int process);
+
+        // Shows the copy that is already running, or that is about to finish a handover.
+        internal static bool ShowRunning(string[] args, string name = ShowName)
+        {
+            if (!EventWaitHandle.TryOpenExisting(name, out var show)) return false;
+            using (show)
+            {
+                AllowSetForegroundWindow(-1);
+                if (!Array.Exists(args, arg => arg == StartupSetting.TrayArgument)) show.Set();
+            }
+            return true;
+        }
+
         [STAThread]
         static int Main(string[] args)
         {
             if (args.Length == 2 && args[0] == CallSetup.InstallArgument) return CallSetup.InstallElevated(args[1]);
+            bool removing = args.Length >= 2 && args[0] == CallRemoval.Argument;
+            if (!removing && ShowRunning(args)) return 0;
             // Calls need the identity from the package entry. Without it, music works as usual.
-            if (CallSetup.ShouldRelaunch(args, new CallSetup().Read()) && CallSetup.Relaunch(args)) return 0;
-            var next = Run(args, out bool wasConnected);
+            if (!removing && CallSetup.ShouldRelaunch(args, new CallSetup().Read()) && CallSetup.Relaunch(args)) return 0;
+            var next = Run(args, removing, out bool wasConnected);
             if (next == AfterExit.Reopen) Reopen(wasConnected ? new[] { "--connect" } : new string[0]);
-            else if (next == AfterExit.RemoveCalls) RemoveCalls();
+            else if (next == AfterExit.RemoveCalls) RemoveCalls(wasConnected);
             return 0;
         }
 
@@ -56,10 +76,9 @@ namespace Sideplay
             Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, fallback) { UseShellExecute = false });
         }
 
-        // Windows may close this process as soon as the package is gone.
-        private static void RemoveCalls()
+        private static void RemoveCalls(bool reconnect)
         {
-            try { Task.Run(CallSetup.RemoveAll).GetAwaiter().GetResult(); }
+            try { CallRemoval.Start(reconnect); }
             catch (Exception ex)
             {
                 MessageBox.Show($"Couldn’t remove the call setup. Open Sideplay and try again. (0x{ex.HResult:X8})",
@@ -67,25 +86,27 @@ namespace Sideplay
             }
         }
 
-        private static AfterExit Run(string[] args, out bool wasConnected)
+        private static AfterExit Run(string[] args, bool removing, out bool wasConnected)
         {
             var next = AfterExit.Nothing;
             wasConnected = false;
             bool startInTray = Array.Exists(args, arg => arg == StartupSetting.TrayArgument);
             using (var show = new EventWaitHandle(false, EventResetMode.AutoReset,
-                        @"Local\Sideplay.Show.209C7FF8", out bool first))
+                        ShowName, out bool first))
             {
-                if (!first)
+                if (!first && !removing)
                 {
                     if (!startInTray) show.Set();
                     return next;
                 }
                 try
                 {
+                    // A launch meanwhile finds the event above and opens this copy when it is ready.
+                    string problem = removing ? CallRemoval.Finish(args) : null;
                     var app = new Application();
                     var window = LoadWindow();
                     bool connectOnce = !startInTray && Array.Exists(args, arg => arg == "--connect");
-                    using (var panel = new PanelController(window, connectOnce: connectOnce))
+                    using (var panel = new PanelController(window, connectOnce: connectOnce, callProblem: problem))
                     {
                         var registration = ThreadPool.RegisterWaitForSingleObject(show,
                             (state, timeout) => window.Dispatcher.InvokeAsync(panel.Restore), null, -1, false);
@@ -102,6 +123,8 @@ namespace Sideplay
                         finally { registration.Unregister(null); }
                         next = panel.Next;
                         wasConnected = panel.WasConnected;
+                        // Stay findable until the next copy has taken over.
+                        if (next == AfterExit.RemoveCalls) handover = EventWaitHandle.OpenExisting(ShowName);
                     }
                 }
                 catch (Exception ex)

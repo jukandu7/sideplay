@@ -49,7 +49,8 @@ namespace Sideplay
         public PanelController(Window window, bool enableTray = true, Receiver playbackReceiver = null,
                                StartupSetting startupSetting = null, string preferencesKey = @"Software\Sideplay",
                                bool connectOnce = false, CallSetup callSetup = null,
-                               Func<string, Task<ICallPhone>> openCalls = null)
+                               Func<string, Task<ICallPhone>> openCalls = null,
+                               string callProblem = null)
         {
             this.window = window;
             connectOnFirstScan = connectOnce;
@@ -64,7 +65,7 @@ namespace Sideplay
             // Without the package identity Windows refuses call access, so nothing is tried.
             if (openCalls != null) link = new CallLink(Post, openCalls);
             else if (CallSetup.HasIdentity()) link = new CallLink(Post, CallPhone.Open, CallPhone.Sweep);
-            calls = new CallPanel(window, Paint, setup: callSetup, link: link, reopen: () => Leave(AfterExit.Reopen), remove: RemoveCalls);
+            calls = new CallPanel(window, Paint, setup: callSetup, link: link, reopen: () => Leave(AfterExit.Reopen), remove: RemoveCalls, trouble: callProblem);
             wave.SignalChanged += Paint;
             linkCheck.Tick += (s, e) => receiver.VerifyLink();
             receiver.Updated += message => { notice = message; Paint(); };
@@ -184,9 +185,13 @@ namespace Sideplay
 
         private void RemoveCalls()
         {
-            if (MessageBox.Show(window, "Remove call setup? Sideplay will close. Music still works when you open it again.",
-                    "Sideplay", MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK)
-                Leave(AfterExit.RemoveCalls);
+            if (MessageBox.Show(window, "Remove call setup?\n\nPhone calls will no longer play on this PC. Music still works. " +
+                    "Sideplay will close and reopen.\n\nTo set up calls again, you’ll need to approve one Windows prompt.",
+                    "Sideplay", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
+            Get<TextBlock>("Hint").Text = Get<TextBlock>("CallSummary").Text = "Removing call setup…";
+            // Let the text appear before the window closes.
+            window.Dispatcher.InvokeAsync(() => { if (!disposed && !exiting) Leave(AfterExit.RemoveCalls); },
+                System.Windows.Threading.DispatcherPriority.Background);
         }
 
         private void Launch(string target)

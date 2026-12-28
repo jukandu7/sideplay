@@ -76,6 +76,38 @@ namespace Sideplay
             await CheckMedia();
         }
 
+        // Pretend removals. The check never removes the real package.
+        private static void CheckRemoval()
+        {
+            var limit = TimeSpan.FromMilliseconds(150);
+            int removed = 0;
+            Task Remove() { removed++; return Task.CompletedTask; }
+            bool closed = false;
+            Require(CallRemoval.Finish(t => closed = true, () => false, () => { Require(closed, "wait for the old copy"); return Remove(); }, limit) == null && removed == 1, "removed");
+            Require(CallRemoval.Finish(t => false, () => false, Remove, limit) == CallRemoval.Blocked && removed == 1, "the old copy stays open");
+            Require(CallRemoval.Finish(t => true, () => true, Remove, limit) == CallRemoval.Blocked && removed == 1, "never remove from inside the package");
+            Require(CallRemoval.Finish(t => true, () => false, () => throw new System.Runtime.InteropServices.COMException("No", unchecked((int)0x80073CFA)), limit).Contains("0x80073CFA"), "say why it failed");
+            var never = new TaskCompletionSource<bool>();
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            Require(CallRemoval.Finish(t => true, () => false, () => never.Task, limit) == CallRemoval.Slow && clock.ElapsedMilliseconds < 2000, "stop waiting");
+
+            // A launch during the removal returns at once and is answered when the new copy is ready.
+            string name = @"Local\Sideplay.Check." + Guid.NewGuid().ToString("N");
+            Require(!Program.ShowRunning(new string[0], name), "nothing is running");
+            using (var show = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.AutoReset, name))
+            {
+                clock.Restart();
+                CallRemoval.Finish(t => true, () => false, () =>
+                {
+                    Require(Program.ShowRunning(new string[0], name), "launch during the removal");
+                    return Task.CompletedTask;
+                }, limit);
+                Require(clock.ElapsedMilliseconds < 1000 && show.WaitOne(0), "the launch is remembered");
+                Require(Program.ShowRunning(new[] { StartupSetting.TrayArgument }, name) && !show.WaitOne(0), "a tray start stays quiet");
+            }
+            Console.WriteLine("Simulated call setup removal, failure, timeout and launch passed.");
+        }
+
         private static void CheckSetup()
         {
             const string here = @"C:\Apps\Sideplay";
@@ -90,6 +122,7 @@ namespace Sideplay
             foreach (var state in new[] { SetupState.Unsupported, SetupState.Needed, SetupState.Ready })
                 Require(!CallSetup.ShouldRelaunch(new string[0], state), "no relaunch when " + state);
             Require(!CallSetup.HasIdentity(), "the check runs without a package identity");
+            CheckRemoval();
             Console.WriteLine("Simulated setup states and relaunch guard passed.");
         }
 
