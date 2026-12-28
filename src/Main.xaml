@@ -132,8 +132,7 @@
               </Border>
             </StackPanel>
             <Viewbox Grid.Column="1" Margin="9,0">
-              <Path Name="Signal" Width="228" Height="64" Stretch="None" StrokeThickness="2.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                    Data="M16,31 v2 M23,31 v2 M30,30 v4 M37,29 v6 M44,27 v10 M51,29 v6 M58,30 v4 M65,28 v8 M72,24 v16 M79,27 v10 M86,29 v6 M93,26 v12 M100,22 v20 M107,25 v14 M114,19 v26 M121,24 v16 M128,28 v8 M135,26 v12 M142,23 v18 M149,27 v10 M156,29 v6 M163,27 v10 M170,25 v14 M177,28 v8 M184,30 v4 M191,29 v6 M198,30 v4 M205,31 v2 M212,31 v2">
+              <Path Name="Signal" Width="228" Height="64" Stretch="None" StrokeThickness="2.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round">
                 <Path.Stroke>
                   <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
                     <GradientStop Color="#74E9DB" Offset="0"/>
@@ -206,11 +205,22 @@
             <TextBlock Style="{StaticResource Label}" Margin="0,10,0,6" Text="Windows microphone"/>
             <ComboBox Name="CallMic" AutomationProperties.Name="Windows microphone" Height="38" FontSize="13" IsEnabled="False"
                       Template="{StaticResource DevicePicker}" DisplayMemberPath="Name" Margin="0,0,0,8"/>
+            <Border Background="#141925" CornerRadius="10" Margin="0,0,0,6" Padding="10,0,4,0" Height="46">
+              <DockPanel>
+                <Button Name="MicTest" DockPanel.Dock="Right" MinWidth="80" VerticalAlignment="Center" Content="Test mic"/>
+                <Viewbox Height="42" HorizontalAlignment="Left">
+                  <Path Name="MicWave" Width="228" Height="64" Stretch="None" StrokeThickness="2.4" Stroke="{StaticResource Mint}"
+                        StrokeStartLineCap="Round" StrokeEndLineCap="Round" AutomationProperties.Name="Microphone level"/>
+                </Viewbox>
+              </DockPanel>
+            </Border>
+            <TextBlock Name="MicResult" Foreground="#CFD7E9" TextWrapping="Wrap" FontSize="13" LineHeight="18" Margin="0,0,0,6"
+                       AutomationProperties.LiveSetting="Polite"/>
             <TextBlock Name="CallError" Visibility="Collapsed" Foreground="SandyBrown" TextWrapping="Wrap" FontSize="13" LineHeight="18"
                        Margin="0,0,0,6" AutomationProperties.LiveSetting="Polite"
                        Text="Couldn’t change the microphone. Choose it in Windows sound settings."/>
             <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap"
-                       Text="Changes the default mic for all Windows apps. Sideplay doesn’t use the mic itself."/>
+                       Text="Changes the default mic for all Windows apps. Sideplay opens it only while you test it and records nothing."/>
             <Button Name="CallRemove" Visibility="Collapsed" Margin="-9,6,0,-5" HorizontalAlignment="Left" FontSize="12" FontWeight="Normal"
                     Foreground="{StaticResource Muted}" Content="Remove call setup"/>
           </StackPanel>

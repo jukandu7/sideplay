@@ -12,7 +12,7 @@ using Windows.Media.Devices;
 namespace Sideplay
 {
     // Windows carries phone calls. This panel shows their state and the one-time setup.
-    // It never opens the microphone or the phone's hands-free devices, which can block a call.
+    // It never opens the phone's hands-free devices, which can block a call. Only the mic test opens the mic.
     internal sealed class CallPanel : IDisposable
     {
         private readonly Window window;
@@ -22,6 +22,7 @@ namespace Sideplay
         private readonly CallSetup setup;
         private readonly CallLink link;
         private readonly Action reopen;
+        private readonly MicTest test;
         private string setupProblem;
         private readonly ComboBox mics;
         private readonly Action changed;
@@ -39,7 +40,8 @@ namespace Sideplay
 
         internal CallPanel(Window window, Action changed, Func<bool> isCallActive = null,
                            Func<Task<MicList>> listMics = null, Action<string> setMic = null, TimeSpan? interval = null,
-                           CallSetup setup = null, CallLink link = null, Action reopen = null, Action remove = null)
+                           CallSetup setup = null, CallLink link = null, Action reopen = null, Action remove = null,
+                           Func<bool, IMicLevel> openMic = null)
         {
             this.window = window;
             this.changed = changed;
@@ -66,6 +68,7 @@ namespace Sideplay
             // Scrolling over the closed list must not change the mic for every app.
             mics.PreviewMouseWheel += (s, e) => { if (!mics.IsDropDownOpen) e.Handled = true; };
             ((Button)window.FindName("CallOptions")).Click += (s, e) => Toggle();
+            test = new MicTest(window, details, openMic);
             Paint();
             MediaDevice.DefaultAudioCaptureDeviceChanged += InputChanged;
             timer = new DispatcherTimer { Interval = interval ?? TimeSpan.FromSeconds(2) };
@@ -81,6 +84,7 @@ namespace Sideplay
         {
             details.Visibility = Expanded ? Visibility.Collapsed : Visibility.Visible;
             caret.Text = Expanded ? "\uE70E" : "\uE70D";
+            test.Update();
             if (!Expanded) return;
             _ = RefreshMics();
             window.Dispatcher.InvokeAsync(() =>
@@ -137,6 +141,7 @@ namespace Sideplay
         private void Paint()
         {
             var state = link?.State ?? CallState.Off;
+            test.SetCall(Active, state == CallState.Here);
             bool ready = Setup == SetupState.Ready;
             string trouble = string.IsNullOrEmpty(setupProblem) ? link?.Problem : setupProblem;
             summary.Text = state == CallState.Here ? "Call on this PC" : state == CallState.OnPhone ? "Call on the phone" :
@@ -158,7 +163,12 @@ namespace Sideplay
         }
 
         private void InputChanged(object sender, DefaultAudioCaptureDeviceChangedEventArgs args) =>
-            window.Dispatcher.InvokeAsync(() => _ = RefreshMics());
+            window.Dispatcher.InvokeAsync(() =>
+            {
+                if (disposed) return;
+                test.MicChanged();
+                _ = RefreshMics();
+            });
 
         // Only shows what Windows reports. Changes made here never write back.
         internal async Task RefreshMics()
@@ -199,6 +209,7 @@ namespace Sideplay
             if (disposed) return;
             disposed = true;
             timer.Stop();
+            test.Dispose();
             if (link != null) link.Changed -= LinkChanged;
             MediaDevice.DefaultAudioCaptureDeviceChanged -= InputChanged;
         }

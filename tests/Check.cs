@@ -26,6 +26,7 @@ namespace Sideplay
                     await ReceiverTests.Run();
                     await CallTests.Run();
                     await LinkTests.Run();
+                    await MicTests.Run();
                     await Inspect();
                     // Match Program.Main: the tray controller outlives the WPF event loop.
                     var window = Program.LoadWindow();
@@ -68,47 +69,103 @@ namespace Sideplay
                 PhoneMeter.MatchEndpoint(null, null, input) != null)
                 throw new Exception("The phone meter must match only the selected media source.");
 
-            const int mid = WaveHistory.Count / 2;
-            var quiet = new WaveHistory();
-            var loud = new WaveHistory();
-            if (quiet.Push(0)) throw new Exception("Silence should not redraw the wave.");
-            quiet.Push(.01f);
-            loud.Push(.6f);
-            double onset = loud.Height(mid);
-            if (onset <= quiet.Height(mid) || onset <= loud.Height(mid - 1))
-                throw new Exception("The center should respond to volume on the first reading.");
-            loud.Push(0);
-            if (loud.Height(mid) >= onset || loud.Height(mid + 1) <= loud.Height(mid) ||
-                loud.Height(mid - 1) != loud.Height(mid + 1))
-                throw new Exception("A peak should spread outward in both directions.");
-            for (int i = 0; i < mid; i++) loud.Push(0);
-            if (loud.Push(0) || loud.Height(mid) != new WaveHistory().Height(mid))
-                throw new Exception("Wave did not settle after one pass.");
-            for (int i = 0; i <= mid; i++) loud.Push(1);
-            // A constant signal used to become one motionless oval.
-            for (int frame = 0; frame < 180; frame++)
+            var wave = new WaveHistory();
+            double time = 0;
+            bool Feed(float peak) => wave.Push(peak, time += WaveHistory.Step);
+            double Tallest(int from, int to)
             {
-                loud.Push(1);
-                double time = frame / 60.0;
-                int crests = 0;
-                double movement = 0;
-                for (int i = 1; i < WaveHistory.Count - 1; i++)
-                {
-                    double h = loud.Height(i, time);
-                    if (h > 5 && h > loud.Height(i - 1, time) && h >= loud.Height(i + 1, time))
-                        crests++;
-                    movement += Math.Abs(h - loud.Height(i, time + .2));
-                }
-                if (crests < 3 || movement < 20)
-                    throw new Exception("Steady audio should keep distinct moving peaks.");
-                if (loud.Draw(time).Bounds.Height > 30.01)
-                    throw new Exception("Wave exceeds the compact height limit.");
+                double best = 0;
+                for (int i = from; i < to; i++) best = Math.Max(best, wave.Height(i));
+                return best;
             }
-            if (quiet.Draw(0).Bounds != quiet.Draw(1).Bounds)
-                throw new Exception("An isolated beat should not depend on the ripple phase.");
-            if (new WaveHistory().Height(mid, 1) != new WaveHistory().Height(mid, 2))
-                throw new Exception("Silence should stay still.");
-            Console.WriteLine("Phone isolation, beat response, steady-volume ripples and silence passed.");
+            string still = wave.Draw().ToString();
+            if (wave.Push(0, 0) || wave.Draw(5).ToString() != still) throw new Exception("Silence should stay still.");
+            for (int i = 0; i < 60; i++) Feed(.1f);
+            Feed(.9f);
+            double beat = wave.Height(0);
+            if (beat < .7) throw new Exception("A beat should show on its first reading.");
+            for (int i = 0; i < 10; i++) Feed(.1f);
+            if (wave.Height(10) != beat || Tallest(0, 6) > beat * .6)
+                throw new Exception("A beat should travel to the headphones and stand out from quieter sound.");
+            // A short sound between two bars must not be lost.
+            wave.Push(.9f, time + WaveHistory.Step * .4);
+            Feed(.1f);
+            if (Tallest(0, 2) < .6) throw new Exception("A short sound was missed.");
+            // A constant signal used to become one motionless shape.
+            for (int i = 0; i < 200; i++) Feed(.8f);
+            double low = 1, high = 0;
+            for (int i = 0; i < WaveHistory.Count; i++)
+            {
+                low = Math.Min(low, wave.Height(i));
+                high = Math.Max(high, wave.Height(i));
+            }
+            if (low < .5 || high > low * 1.3 || wave.Draw(time).ToString() == wave.Draw(time + WaveHistory.Step / 2).ToString())
+                throw new Exception("Steady sound should move with only slight variation.");
+            for (int i = 0; i < 300; i++)
+            {
+                Feed(i % 9 == 0 ? 1 : .05f);
+                var bounds = wave.Draw(time).Bounds;
+                if (bounds.Top < 5 || bounds.Bottom > 59) throw new Exception("Wave exceeds its space.");
+            }
+            for (int i = 0; i <= WaveHistory.Count; i++) Feed(0);
+            if (Feed(0) || Tallest(0, WaveHistory.Count) != 0) throw new Exception("Wave did not settle after one pass.");
+            // Loud and quiet parts must differ at any playback volume.
+            foreach (float volume in new[] { 1f, .1f })
+            {
+                wave = new WaveHistory();
+                for (int i = 0; i < 100; i++) Feed(volume * (i / 20 % 2 == 0 ? .9f : .15f));
+                double loud = 0, quiet = 0;
+                for (int i = 2; i < 12; i++) quiet += wave.Height(i);
+                for (int i = 22; i < 32; i++) loud += wave.Height(i);
+                if (Math.Abs(loud - quiet) < 4) throw new Exception("Quiet and loud parts should look different.");
+            }
+            RenderWaves();
+            // Time lost to a busy PC is skipped, not replayed.
+            Feed(.5f);
+            time += 60;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            Feed(.5f);
+            if (clock.ElapsedMilliseconds > 100) throw new Exception("A pause should not replay old bars.");
+            Console.WriteLine("Phone isolation, traveling beats, short sounds, steady volume and silence passed.");
+        }
+
+        // Pictures of made-up sound, for a person to look at.
+        static void RenderWaves()
+        {
+            var random = new Random(7);
+            double Noise() => .7 + .3 * random.NextDouble();
+            var sounds = new Func<double, double>[]
+            {
+                t => Math.Sin(t * 2.1) > -.45 ? .3 * Math.Pow(Math.Abs(Math.Sin(t * 12.5)), 1.5) * Noise() + .004 : .003,
+                t => Math.Min(1, .32 * Noise() + .75 * Math.Exp(-9 * (t % .5)) + .3 * Math.Exp(-14 * ((t + .25) % .5))),
+                t => .8 * Noise(),
+                t => .5,
+                t => 0,
+            };
+            var visual = new DrawingVisual();
+            using (var draw = visual.RenderOpen())
+            {
+                draw.DrawRectangle(new SolidColorBrush(Color.FromRgb(26, 32, 46)), null, new Rect(0, 0, 720, sounds.Length * 70));
+                var pen = new Pen(new LinearGradientBrush(Color.FromRgb(116, 233, 219), Color.FromRgb(179, 162, 255), 0), 2.4)
+                    { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+                for (int row = 0; row < sounds.Length; row++)
+                {
+                    var wave = new WaveHistory();
+                    double time = 0;
+                    for (int shot = 0; shot < 3; shot++)
+                    {
+                        for (double end = time + (shot == 0 ? 4 : .2); time < end; time += .015) wave.Push((float)sounds[row](time), time);
+                        draw.PushTransform(new TranslateTransform(6 + shot * 240, 3 + row * 70));
+                        draw.DrawGeometry(null, pen, wave.Draw(time));
+                        draw.Pop();
+                    }
+                }
+            }
+            var bitmap = new RenderTargetBitmap(1440, sounds.Length * 140, 192, 192, PixelFormats.Pbgra32);
+            bitmap.Render(visual);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using (var file = File.Create(@"obj\waves.png")) encoder.Save(file);
         }
 
         static void CheckReconnectPreference()

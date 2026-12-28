@@ -34,9 +34,10 @@ Yes, for regular phone calls on Windows 11. Calls need a one-time setup. Music w
 - **Discord on iPhone doesn’t work yet.** When you choose your PC, the audio jumps back to the iPhone, even with Sideplay closed.
 - To change your mic, expand **Call audio** in Sideplay and pick one from the list. **This changes the default mic for all your Windows apps**, and Windows remembers it. The list also follows changes you make in Windows sound settings.
 - **Call audio** shows whether a call is on this PC or on the phone. The tray tooltip shows **Call active**.
+- To check your mic, click **Test mic** under **Call audio** and speak. The small wave shows what your mic picks up, and Sideplay tells you whether it hears you. The test ends after 15 seconds, or sooner if you click **Stop**, hide the window or get a call. During a call on this PC, the wave shows your mic level by itself.
 - Use headphones to avoid echo.
 
-Windows carries the call and uses its default mic. Sideplay never opens your microphone or records audio. The **Call audio** section is in the 1.3.0 source build. The v1.0.15 download supports media playback only.
+Windows carries the call and uses its default mic. Sideplay opens your mic only while you run **Test mic**. It measures loudness and never records, saves or plays the sound. The **Call audio** section is in the 1.4.0 source build. The v1.0.15 download supports media playback only.
 
 </details>
 
@@ -80,7 +81,7 @@ If you reconnect manually, Sideplay waits up to two seconds for Windows to relea
 - **Receiving audio** means the phone’s audio is reaching Windows.
 - **No signal** appears after four seconds of silence, including when playback is paused.
 
-The wave follows your phone’s audio level. If the reading stays exactly the same for eight seconds, the wave settles. Sideplay checks for a fresh meter if the reading freezes or falls silent. Metering pauses when the window is minimized or hidden. Sideplay still checks the Bluetooth connection every five seconds.
+The wave shows your phone’s real audio level. Each new sound starts beside the phone and travels to the headphones, so beats and pauses pass across. A still line means silence. If the reading stays exactly the same for eight seconds, the wave settles. Sideplay checks for a fresh meter if the reading freezes or falls silent. Metering pauses when the window is minimized or hidden. Sideplay still checks the Bluetooth connection every five seconds.
 
 Sideplay makes no recordings and stores no pairing information. Windows handles pairing and playback.
 
@@ -115,6 +116,6 @@ The x64 executable targets Windows 10 build 19041 or later with .NET Framework 4
 .\build.ps1 -Check
 ```
 
-The first command produces a standalone `bin\Sideplay.exe`. The check simulates Android and iPhone selection, switching, reconnection, tray behavior, call setup and call handling. It also reads the real paired playback sources, default output, microphone list and Windows call state, sets the default microphone to the one already in use, and renders the panel offscreen to `obj\preview.png`. It never opens a Bluetooth playback connection or a microphone, installs the call package, registers for calls or asks for administrator rights. The local preview can contain your device names. Both output folders are ignored by Git.
+The first command produces a standalone `bin\Sideplay.exe`. The check simulates Android and iPhone selection, switching, reconnection, tray behavior, call setup, call handling and the mic test. It also reads the real paired playback sources, default output, microphone list and Windows call state, sets the default microphone to the one already in use, and renders the panel offscreen to `obj\preview.png` and sample waves to `obj\waves.png`. It never opens a Bluetooth playback connection or a microphone, installs the call package, registers for calls or asks for administrator rights. The local preview can contain your device names. Both output folders are ignored by Git.
 
 </details>

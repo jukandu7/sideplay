@@ -37,7 +37,7 @@ namespace Sideplay
             return null;
         }
 
-        private PhoneMeter(string id)
+        internal PhoneMeter(string id)
         {
             var devices = (IMMDeviceEnumerator)new MMDeviceEnumerator();
             IMMDevice device = null;

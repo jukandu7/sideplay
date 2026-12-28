@@ -8,65 +8,92 @@ using System.Windows.Threading;
 
 namespace Sideplay
 {
-    // The middle bar shows the latest level. Short echoes spread to both sides.
+    // Each bar is the loudest level Windows measured in one short moment. New bars enter
+    // beside the phone and travel to the headphones, like sound passing through.
     internal sealed class WaveHistory
     {
-        internal const int Count = 29;
-        private const int Middle = Count / 2;
-        private readonly double[] samples = new double[Middle + 1];
-        private double ceiling;
-        private int remaining;
+        internal const int Count = 45;
+        internal const double Step = .026;
+        private const double Pitch = 5, Tallest = 25;
+        private readonly double[] bars = new double[Count + 1];
+        private double next = double.NaN, loudest, ceiling, floor, average;
+        private int serial, remaining;
 
-        internal bool Push(float peak)
+        // Returns true while there is something to redraw.
+        internal bool Push(float peak, double seconds)
         {
             if (!(peak > .0005f)) peak = 0;
-            if (peak == 0 && remaining == 0) return false;
-            if (peak > 0) remaining = samples.Length;
-            else remaining--;
-
-            ceiling = Math.Max(.22, Math.Max(peak, ceiling * .993));
-            Array.Copy(samples, 0, samples, 1, samples.Length - 1);
-            samples[0] = Math.Pow(peak / ceiling, .65);
-            if (remaining == 0) ceiling = 0;
+            if (peak == 0 && remaining == 0)
+            {
+                next = double.NaN;
+                loudest = ceiling = floor = 0;
+                return false;
+            }
+            // Start at once after silence, and never replay time lost to a busy PC.
+            if (double.IsNaN(next) || seconds - next > .5) next = seconds;
+            loudest = Math.Max(loudest, peak);
+            bool drawn = seconds >= next;
+            while (seconds >= next)
+            {
+                Array.Copy(bars, 0, bars, 1, Count);
+                bars[0] = Shape(loudest);
+                remaining = loudest > 0 ? bars.Length : Math.Max(0, remaining - 1);
+                loudest = peak;
+                next += Step;
+            }
+            if (drawn) loudest = 0;
             return true;
         }
 
-        internal double Height(int i, double seconds = 0)
+        // Loudness in decibels, within a range that slowly follows the sound. Quiet and loud
+        // parts then look different at any volume. Rises are instant and falls are softer.
+        private double Shape(double peak)
         {
-            int age = Math.Abs(i - Middle);
-            double pulse = samples[age] * .72;
-            if (age > 0) pulse += samples[age - 1] * .14;
-            if (age < Middle) pulse += samples[age + 1] * .14;
-
-            double level = pulse * .80 + samples[0] * .20;
-            double edge = Math.Min(1, (Middle + .5 - age) / 6.5);
-            double taper = edge * edge * (3 - 2 * edge) * (1 - .24 * age / Middle);
-
-            // Shape only the sustained part. A new beat still peaks on its first frame.
-            double neighbor = samples[age == 0 ? 1 : age - 1];
-            double sustained = Math.Min(level, Math.Min(samples[age], neighbor));
-            if (sustained > 0)
+            if (peak <= 0) return 0;
+            double loudness = 20 * Math.Log10(peak);
+            if (ceiling == 0)
             {
-                // Vary crest spacing and height as the ripple travels toward the headphones.
-                double x = i - Middle;
-                double phase = 1.17 * x - 8.4 * seconds + .72 * Math.Sin(.55 * x + 3.6 * seconds);
-                double crest = .5 + .5 * Math.Cos(phase);
-                double accent = .83 + .17 * Math.Cos(.68 * x + 4.2 * seconds);
-                double ripple = .12 + .88 * crest * Math.Sqrt(crest) * accent;
-                level -= sustained * (1 - ripple);
+                floor = loudness - 24;
+                average = loudness - 6;
             }
-            return .5 + taper * (.5 + 14 * level);
+            ceiling = Math.Max(-30, Math.Max(loudness, (ceiling == 0 ? loudness : ceiling) - .05));
+            floor = loudness < floor ? loudness : floor + (loudness - floor) * .01;
+            double bottom = Math.Max(ceiling - 36, Math.Min(ceiling - 10, floor));
+            double level = Math.Pow(Math.Max(0, (loudness - bottom) / (ceiling - bottom)), 1.35);
+            // Beats and syllables stand out from the last moment. Steady sound settles at mid height.
+            level *= .3 + .7 * Math.Max(0, Math.Min(1, .5 + (loudness - average) / 8));
+            average += (loudness - average) * .12;
+            level = Math.Max(level, bars[0] - .3);
+            // Slight variation, so steady sound still reads as movement. A bar keeps its height as it travels.
+            return level * (.84 + .16 * Math.Abs(Math.Sin(++serial * 2.4)));
         }
 
+        internal double Height(int i) => bars[i];
+
         internal Geometry Draw(double seconds = 0)
+        {
+            double slide = double.IsNaN(next) ? 1 : Math.Max(0, Math.Min(1, 1 - (next - seconds) / Step));
+            return Bars(i => bars[i], slide);
+        }
+
+        // The still picture shown before a phone connects.
+        internal static Geometry Resting() => Bars(i =>
+        {
+            double x = (i - Count / 2) / (Count / 2.0);
+            return .5 * Math.Exp(-3.2 * x * x) * (.4 + .6 * Math.Abs(Math.Sin(i * 2.4)));
+        }, 1);
+
+        private static Geometry Bars(Func<int, double> height, double slide)
         {
             var geometry = new StreamGeometry();
             using (var context = geometry.Open())
             {
                 for (int i = 0; i < Count; i++)
                 {
-                    double x = 114 + 7 * (i - Middle);
-                    double half = Height(i, seconds);
+                    double place = i - 1 + slide;
+                    double edge = Math.Max(0, Math.Min(1, Math.Min((place + 1.5) / 3, (Count - place) / 4)));
+                    double half = .5 + Tallest * edge * height(i);
+                    double x = 4 + Pitch * place;
                     context.BeginFigure(new Point(x, 32 - half), false, false);
                     context.LineTo(new Point(x, 32 + half), true, false);
                 }
@@ -132,7 +159,7 @@ namespace Sideplay
         {
             this.window = window;
             this.signal = signal;
-            idle = signal.Data;
+            signal.Data = idle = WaveHistory.Resting();
             timer.Tick += Tick;
             window.IsVisibleChanged += VisibilityChanged;
             window.StateChanged += StateChanged;
@@ -210,7 +237,7 @@ namespace Sideplay
                 var now = clock.Elapsed;
                 bool changed = monitor.Observe(peak, now);
                 float level = monitor.State == SignalState.Unchanged ? 0 : peak;
-                if (history.Push(level)) signal.Data = history.Draw(now.TotalSeconds);
+                if (history.Push(level, now.TotalSeconds)) signal.Data = history.Draw(now.TotalSeconds);
                 if (changed)
                 {
                     if (monitor.State == SignalState.Silent || monitor.State == SignalState.Unchanged)
