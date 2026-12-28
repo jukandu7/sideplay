@@ -138,6 +138,14 @@ namespace Sideplay
             if (!token.IsCancellationRequested) await Attempt(token);
         }
 
+        public void ResetAudio()
+        {
+            if (State != Phase.Connected) return;
+            string id = source;
+            Stop();
+            Connect(id); // Reuse the normal teardown delay, verification and cancellation.
+        }
+
         public void Stop(string reason = null)
         {
             State = Phase.Idle;

@@ -30,7 +30,13 @@ If you press **Connect** right after disconnecting, Sideplay waits up to two sec
 
 To switch phones, click **Disconnect**, select the other phone, then click **Connect**.
 
-If you hear no sound, check the phone’s playback destination, Windows volume mixer and the output named in Sideplay. Bluetooth can add delay, especially with a second wireless hop to headphones. If the phone takes over your headphones, reconnect them to the PC and select the PC as the phone’s media output.
+**Connected** means Windows opened the Bluetooth link. While the window is visible and a phone meter is available, **Receiving audio** means a signal is reaching Windows. **No signal** appears after four seconds of silence, including when playback is paused.
+
+If media is playing but the wave stays flat, check the phone’s playback destination. If the PC is already selected, choose **Reset audio** in the app or tray menu to reopen the same phone’s media connection. This can briefly send audio back to the phone. If the wave is moving, check the Windows volume mixer and the output named in Sideplay.
+
+Normal launches start disconnected. To request a one-time connection from a shortcut, launch `Sideplay.exe --connect` with the app fully closed. This only connects if Windows lists exactly one compatible source. Starting in the tray ignores this option.
+
+Bluetooth can add delay, especially with a second wireless hop to headphones. If the phone takes over your headphones, reconnect them to the PC and select the PC as the phone’s media output.
 
 ## Phone audio wave
 

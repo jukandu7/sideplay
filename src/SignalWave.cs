@@ -76,6 +76,32 @@ namespace Sideplay
         }
     }
 
+    internal enum SignalState { Unknown, Receiving, Silent }
+
+    // A pause and a stalled stream both read zero. Report the level, never
+    // disconnect on silence, and tolerate brief gaps between sounds.
+    internal sealed class SignalMonitor
+    {
+        private TimeSpan lastSignal;
+
+        internal SignalMonitor(TimeSpan start) { lastSignal = start; }
+
+        internal SignalState State { get; private set; }
+
+        internal bool Observe(float peak, TimeSpan now)
+        {
+            var previous = State;
+            if (peak > 0)
+            {
+                lastSignal = now;
+                State = SignalState.Receiving;
+            }
+            else if ((now - lastSignal).TotalSeconds >= 4)
+                State = SignalState.Silent;
+            return previous != State;
+        }
+    }
+
     internal sealed class SignalWave : IDisposable
     {
         private static readonly TimeSpan Frame = TimeSpan.FromMilliseconds(15);
@@ -85,6 +111,9 @@ namespace Sideplay
         private readonly Geometry idle;
         private readonly DispatcherTimer timer = new DispatcherTimer(DispatcherPriority.Render);
         private readonly Stopwatch clock = Stopwatch.StartNew();
+        private SignalMonitor monitor;
+        internal event Action SignalChanged;
+        internal SignalState State => monitor?.State ?? SignalState.Unknown;
         private PhoneMeter meter;
         private WaveHistory history;
         private string sourceId;
@@ -136,6 +165,7 @@ namespace Sideplay
             meter = candidate;
             if (meter != null)
             {
+                monitor = new SignalMonitor(clock.Elapsed);
                 history = new WaveHistory();
                 signal.Data = history.Draw();
             }
@@ -153,7 +183,10 @@ namespace Sideplay
             }
             try
             {
-                if (history.Push(meter.Read())) signal.Data = history.Draw(clock.Elapsed.TotalSeconds);
+                float peak = meter.Read();
+                var now = clock.Elapsed;
+                if (history.Push(peak)) signal.Data = history.Draw(now.TotalSeconds);
+                if (monitor.Observe(peak, now)) SignalChanged?.Invoke();
             }
             catch (COMException)
             {
@@ -168,6 +201,9 @@ namespace Sideplay
             meter = null;
             history = null;
             signal.Data = idle;
+            bool changed = State != SignalState.Unknown;
+            monitor = null;
+            if (changed) SignalChanged?.Invoke();
         }
 
         public void Dispose()

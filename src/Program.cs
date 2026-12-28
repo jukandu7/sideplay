@@ -8,7 +8,7 @@ using System.Windows.Markup;
 
 [assembly: AssemblyTitle("Sideplay")]
 [assembly: AssemblyDescription("Bluetooth audio receiver")]
-[assembly: AssemblyVersion("1.0.11.0")]
+[assembly: AssemblyVersion("1.0.12.0")]
 
 namespace Sideplay
 {
@@ -48,7 +48,8 @@ namespace Sideplay
                 {
                     var app = new Application();
                     var window = LoadWindow();
-                    using (var panel = new PanelController(window))
+                    bool connectOnce = !startInTray && Array.Exists(args, arg => arg == "--connect");
+                    using (var panel = new PanelController(window, connectOnce: connectOnce))
                     {
                         var registration = ThreadPool.RegisterWaitForSingleObject(show,
                             (state, timeout) => window.Dispatcher.InvokeAsync(panel.Restore), null, -1, false);

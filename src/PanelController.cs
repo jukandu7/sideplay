@@ -25,6 +25,8 @@ namespace Sideplay
         private readonly Button action;
         private readonly Forms.NotifyIcon tray;
         private readonly Forms.ToolStripMenuItem trayAction;
+        private readonly Forms.ToolStripMenuItem trayReset;
+        private bool connectOnFirstScan;
         private readonly System.Drawing.Icon icon;
         private bool scanning;
         private bool refreshAfterPairing;
@@ -38,9 +40,11 @@ namespace Sideplay
         private void Post(Action act) => window.Dispatcher.InvokeAsync(() => { if (!disposed) act(); });
 
         public PanelController(Window window, bool enableTray = true, Receiver playbackReceiver = null,
-                               StartupSetting startupSetting = null, string preferencesKey = @"Software\Sideplay")
+                               StartupSetting startupSetting = null, string preferencesKey = @"Software\Sideplay",
+                               bool connectOnce = false)
         {
             this.window = window;
+            connectOnFirstScan = connectOnce;
             phones = Get<ComboBox>("Phones");
             action = Get<Button>("Action");
             wave = new SignalWave(window, Get<System.Windows.Shapes.Path>("Signal"));
@@ -49,6 +53,8 @@ namespace Sideplay
             RefreshStartup();
             startWithWindows.Click += ChangeStartup;
             receiver = playbackReceiver ?? new Receiver(Post, id => new Playback(id));
+            wave.SignalChanged += Paint;
+            Get<Button>("ResetAudio").Click += (s, e) => receiver.ResetAudio();
             receiver.Updated += message => { notice = message; Paint(); };
             action.Click += (s, e) => Toggle();
             phones.SelectionChanged += (s, e) => { notice = null; Paint(); };
@@ -77,6 +83,9 @@ namespace Sideplay
             menu.Items.Add("Show Sideplay", null, (s, e) => Post(Restore));
             trayAction = new Forms.ToolStripMenuItem("Connect", null, (s, e) => Post(Toggle));
             menu.Items.Add(trayAction);
+            trayReset = new Forms.ToolStripMenuItem("Reset audio", null, (s, e) => Post(receiver.ResetAudio));
+            trayReset.Visible = false;
+            menu.Items.Add(trayReset);
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add("Exit Sideplay", null, (s, e) => Post(Exit));
             tray = new Forms.NotifyIcon { Icon = icon, Text = "Sideplay", ContextMenuStrip = menu, Visible = true };
@@ -185,10 +194,13 @@ namespace Sideplay
 
         internal void ShowSources(PlaybackSource[] sources)
         {
+            bool connect = connectOnFirstScan;
+            connectOnFirstScan = false;
             var id = Phone?.Id;
             var sorted = sources.OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
             phones.ItemsSource = sorted;
             phones.SelectedItem = sorted.FirstOrDefault(d => d.Id == id) ?? sorted.FirstOrDefault();
+            if (connect && sorted.Length == 1) receiver.Connect(sorted[0].Id);
         }
 
         internal async Task Scan()
@@ -205,6 +217,7 @@ namespace Sideplay
             }
             catch (Exception ex)
             {
+                connectOnFirstScan = false;
                 phones.ItemsSource = null;
                 notice = $"Windows couldn’t list phones. Check Bluetooth and refresh. (0x{ex.HResult:X8})";
             }
@@ -226,8 +239,12 @@ namespace Sideplay
             if (disposed) return;
             bool idle = !receiver.Busy;
             bool connected = receiver.State == Phase.Connected;
-            bool warning = idle && (Phone == null || notice != null) && !scanning;
-            var state = scanning ? "Searching" : connected ? "Connected" :
+            wave.SetSource(connected ? Phone?.Id : null);
+            bool silent = connected && wave.State == SignalState.Silent;
+            bool receiving = connected && wave.State == SignalState.Receiving;
+            bool warning = silent || (idle && (Phone == null || notice != null) && !scanning);
+            var state = scanning ? "Searching" : silent ? "No signal" : receiving ? "Receiving audio" :
+                connected ? "Connected" :
                 receiver.State == Phase.Waiting ? "Retrying" : !idle ? "Connecting" :
                 notice != null ? "Disconnected" : Phone == null ? "No phone" : "Ready";
 
@@ -235,12 +252,16 @@ namespace Sideplay
             Get<System.Windows.Shapes.Ellipse>("Light").Fill = warning ? Brushes.SandyBrown :
                 connected ? Brushes.SpringGreen : idle ? (Brush)window.Resources["Mint"] : Brushes.LightSkyBlue;
             Get<System.Windows.Shapes.Path>("Signal").Opacity = connected ? 1 : .74;
-            wave.SetSource(connected ? Phone?.Id : null);
-            Get<TextBlock>("Hint").Text = scanning ? "Looking for paired audio sources…" : notice ??
+            Get<TextBlock>("Hint").Text = scanning ? "Looking for paired audio sources…" :
+                silent ? $"Bluetooth is connected. If media is playing, select {Environment.MachineName} on your phone or try Reset audio." :
+                receiving ? "Phone audio is reaching Windows. If you can’t hear it, check the output below and the volume mixer." : notice ??
                 (Phone == null ? "Pair your Android phone or iPhone in Windows Bluetooth settings, then refresh." :
                 "Hear your phone and game through the same headphones.");
             phones.IsEnabled = idle && !scanning && Phone != null;
             Get<Button>("Refresh").IsEnabled = idle && !scanning;
+            Get<Button>("Refresh").Visibility = Get<Button>("Pair").Visibility =
+                connected ? Visibility.Collapsed : Visibility.Visible;
+            Get<Button>("ResetAudio").Visibility = connected ? Visibility.Visible : Visibility.Collapsed;
             action.Content = idle ? "Connect" : connected ? "Disconnect" : "Cancel";
             action.IsEnabled = receiver.Busy || (!scanning && Phone != null);
             action.Background = idle ? (Brush)window.Resources["Mint"] : new SolidColorBrush(Color.FromRgb(52, 62, 83));
@@ -250,6 +271,7 @@ namespace Sideplay
                 tray.Text = "Sideplay · " + state;
                 trayAction.Text = (string)action.Content;
                 trayAction.Enabled = action.IsEnabled;
+                trayReset.Visible = connected;
             }
         }
 
@@ -259,6 +281,7 @@ namespace Sideplay
             disposed = true;
             window.Closing -= OnClosing;
             application.SessionEnding -= OnSessionEnding;
+            wave.SignalChanged -= Paint;
             wave.Dispose();
             receiver.Stop();
             MediaDevice.DefaultAudioRenderDeviceChanged -= OutputChanged;

@@ -129,6 +129,8 @@
       </Border>
 
       <DockPanel Margin="0,14,0,3">
+        <Button Name="ResetAudio" DockPanel.Dock="Right" Margin="0,0,-7,0" Visibility="Collapsed"
+                Content="Reset audio" ToolTip="Disconnect and reopen the same phone’s Bluetooth audio link."/>
         <Button Name="Refresh" DockPanel.Dock="Right" Margin="0,0,-7,0" ToolTip="Scan for paired phones" AutomationProperties.Name="Refresh devices">
           <TextBlock Style="{StaticResource Glyph}" Text="&#xE72C;" FontSize="14"/>
         </Button>

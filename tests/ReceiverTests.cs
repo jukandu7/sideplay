@@ -72,6 +72,7 @@ namespace Sideplay
             Require(!receiver.Busy && latest.Disposed, "no automatic connection by default");
             Console.WriteLine("Simulated Bluetooth state tests passed.");
             await CheckQuickReconnect();
+            CheckSilentLink();
             await CheckPhonePicker();
             await CheckClosing();
         }
@@ -152,6 +153,48 @@ namespace Sideplay
             Console.WriteLine("Quick reconnect, early closure, backoff and cancellation passed.");
         }
 
+        private static void CheckSilentLink()
+        {
+            var signal = new SignalMonitor(TimeSpan.Zero);
+            Require(!signal.Observe(0, TimeSpan.FromSeconds(3)) && signal.State == SignalState.Unknown, "startup grace");
+            Require(signal.Observe(0, TimeSpan.FromSeconds(4)) && signal.State == SignalState.Silent, "silent link");
+            Require(signal.Observe(.1f, TimeSpan.FromSeconds(5)) && signal.State == SignalState.Receiving, "signal returns");
+            Require(!signal.Observe(.3f, TimeSpan.FromSeconds(8)), "steady audio");
+            Require(!signal.Observe(0, TimeSpan.FromSeconds(11)), "short gap");
+            Require(signal.Observe(0, TimeSpan.FromSeconds(12)) && signal.State == SignalState.Silent, "pause");
+
+            var window = Program.LoadWindow();
+            var reset = (Button)window.FindName("ResetAudio");
+            var phone = new PlaybackSource("ios", "iPhone");
+            Fake device = null;
+            int attempts = 0;
+            var receiver = new Receiver(action => action(), id =>
+            {
+                Require(id == phone.Id, "reopen the same phone");
+                attempts++;
+                device = new Fake();
+                device.Succeed();
+                return device;
+            }, NoWait);
+            using (var panel = new PanelController(window, false, receiver, connectOnce: true))
+            {
+                panel.ShowSources(new[] { phone });
+                Require(receiver.State == Phase.Connected && attempts == 1, "explicit single phone connection");
+                var original = device;
+                Require(reset.Visibility == Visibility.Visible, "reset available while connected");
+                reset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Require(original.Disposed && attempts == 2 && receiver.State == Phase.Connected, "reset reopens once");
+                original.Drop();
+                Require(!device.Disposed && receiver.State == Phase.Connected, "ignore stale drop after reset");
+                receiver.Stop();
+                receiver.ResetAudio();
+                panel.ShowSources(new[] { phone });
+                Require(reset.Visibility == Visibility.Collapsed && !receiver.Busy && attempts == 2, "stay disconnected");
+                panel.Exit();
+            }
+            Console.WriteLine("Phone signal, pause and manual audio reset passed.");
+        }
+
         private static async Task CheckPhonePicker()
         {
             var window = Program.LoadWindow();
@@ -165,12 +208,13 @@ namespace Sideplay
                 device.Succeed();
                 return device;
             }, NoWait);
-            using (var panel = new PanelController(window, false, receiver))
+            using (var panel = new PanelController(window, false, receiver, connectOnce: true))
             {
                 var iphone = new PlaybackSource("ios", "iPhone");
                 var galaxy = new PlaybackSource("android-a", "Galaxy");
                 var pixel = new PlaybackSource("android-b", "Pixel");
                 panel.ShowSources(new[] { iphone, pixel, galaxy });
+                Require(opened == null, "never guess between multiple phones");
                 Require(phones.Items.Count == 3 && phones.SelectedItem == galaxy, "alphabetical phone list");
                 phones.SelectedItem = pixel;
                 panel.ShowSources(new[] { iphone, new PlaybackSource(pixel.Id, "My phone"), galaxy });
