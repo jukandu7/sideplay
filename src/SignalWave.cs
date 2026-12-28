@@ -147,12 +147,19 @@ namespace Sideplay
         private SignalMonitor monitor;
         internal event Action SignalChanged;
         internal SignalState State => monitor?.State ?? SignalState.Unknown;
-        private PhoneMeter meter;
-        private string sourceId;
-        private int revision;
+        // Call audio comes in beside the music, on an input of its own.
+        private ILevel meter, call;
+        private readonly Func<string, System.Threading.Tasks.Task<ILevel>> findMusic, findCall;
+        private string sourceId, callId;
+        private float callPeak;
+        internal float Level { get; private set; }
+        private int revision, callRevision;
 
-        public SignalWave(Window window, Path signal)
+        public SignalWave(Window window, Path signal, Func<string, System.Threading.Tasks.Task<ILevel>> findMusic = null,
+                          Func<string, System.Threading.Tasks.Task<ILevel>> findCall = null)
         {
+            this.findMusic = findMusic ?? (async id => await PhoneMeter.Find(id));
+            this.findCall = findCall ?? (async id => await PhoneMeter.FindCall(id));
             this.window = window;
             view = new WaveView(signal);
             timer.Tick += Tick;
@@ -167,6 +174,50 @@ namespace Sideplay
             Refresh();
         }
 
+        // The phone whose call plays on this PC, or null.
+        public void SetCall(string id)
+        {
+            if (id == callId) return;
+            callId = id;
+            callRevision++;
+            ReleaseCall();
+            if (id != null) _ = AttachCall(callRevision);
+        }
+
+        private async System.Threading.Tasks.Task AttachCall(int request)
+        {
+            for (int tries = 0; tries < 3 && request == callRevision; tries++)
+            {
+                ILevel found = null;
+                try { found = await findCall(callId); }
+                catch (Exception ex) { Debug.WriteLine("Call meter unavailable: " + ex.Message); }
+                if (request != callRevision) { found?.Dispose(); return; }
+                if ((call = found) != null) return;
+                await System.Threading.Tasks.Task.Delay(1000);
+            }
+            if (request == callRevision) CallLog.Write("call wave: no input");
+        }
+
+        private float ReadCall()
+        {
+            try
+            {
+                float peak = call.Read();
+                callPeak = Math.Max(callPeak, peak);
+                return peak;
+            }
+            catch (COMException) { ReleaseCall(); return 0; }
+        }
+
+        private void ReleaseCall()
+        {
+            if (call == null) return;
+            CallLog.Write("call wave: loudest " + callPeak.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
+            call.Dispose();
+            call = null;
+            callPeak = 0;
+        }
+
         private void VisibilityChanged(object sender, DependencyPropertyChangedEventArgs e) => Refresh();
         private void StateChanged(object sender, EventArgs e) => Refresh();
 
@@ -179,10 +230,10 @@ namespace Sideplay
                 _ = Attach(revision);
         }
 
-        private async System.Threading.Tasks.Task Attach(int request, PhoneMeter previous = null)
+        private async System.Threading.Tasks.Task Attach(int request, ILevel previous = null)
         {
-            PhoneMeter candidate = null;
-            try { candidate = await PhoneMeter.Find(sourceId); }
+            ILevel candidate = null;
+            try { candidate = await findMusic(sourceId); }
             catch (Exception ex)
             {
                 // An endpoint can disappear while Windows is opening or closing it.
@@ -227,7 +278,8 @@ namespace Sideplay
             }
             try
             {
-                float peak = meter.Read();
+                // Music pauses for a call, but its meter can hold the last level, so only one counts.
+                float peak = Level = call == null ? meter.Read() : ReadCall();
                 var now = clock.Elapsed;
                 bool changed = monitor.Observe(peak, now);
                 float level = monitor.State == SignalState.Unchanged ? 0 : peak;
@@ -263,6 +315,7 @@ namespace Sideplay
             timer.Tick -= Tick;
             sourceId = null;
             Refresh();
+            SetCall(null);
         }
     }
 }

@@ -62,6 +62,19 @@ namespace Sideplay
             catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
         }
 
+        // Only this phone's hands-free input counts: not its output, its music or another phone.
+        private static bool CallInputMatches()
+        {
+            Guid phone = Guid.NewGuid();
+            const string input = @"SWD\MMDEVAPI\{0.0.1.00000000}.{a}", output = @"SWD\MMDEVAPI\{0.0.0.00000000}.{a}", calls = @"BTHHFENUM\Calls";
+            return PhoneMeter.MatchCall(phone, phone, calls, input) == "{0.0.1.00000000}.{a}" &&
+                PhoneMeter.MatchCall(phone, phone, calls, output) == null &&
+                PhoneMeter.MatchCall(phone, phone, @"BTHENUM\Music", input) == null &&
+                PhoneMeter.MatchCall(phone, Guid.NewGuid(), calls, input) == null &&
+                PhoneMeter.MatchCall(Guid.Empty, Guid.Empty, calls, input) == null &&
+                PhoneMeter.MatchCall(phone, phone, null, input) == null;
+        }
+
         static void CheckWave()
         {
             const string source = @"BTHENUM\MediaSource";
@@ -69,7 +82,7 @@ namespace Sideplay
             if (PhoneMeter.MatchEndpoint(source, @"bthenum\mediasource", input) != "endpoint" ||
                 PhoneMeter.MatchEndpoint(source, @"BTHHFENUM\Calls", input) != null ||
                 PhoneMeter.MatchEndpoint(source, @"BTHENUM\AnotherPhone", input) != null ||
-                PhoneMeter.MatchEndpoint(null, null, input) != null)
+                PhoneMeter.MatchEndpoint(null, null, input) != null || !CallInputMatches())
                 throw new Exception("The phone meter must match only the selected media source.");
 
             var wave = new WaveHistory();

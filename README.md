@@ -33,7 +33,7 @@ Yes, on Windows 11. Regular calls, FaceTime calls and TikTok calls from an iPhon
 - Calls from Android phones haven’t been tested.
 - **Discord voice channels on iPhone don’t work.** The iPhone ends the call within a second and keeps the audio. Join the channel in Discord on your PC instead. Your phone’s music still plays through Sideplay.
 - To change your mic, expand **Call audio** in Sideplay and pick one from the list. **This changes the default mic for all your Windows apps**, and Windows remembers it. The list also follows changes you make in Windows sound settings.
-- **Call audio** shows whether a call is on this PC or on the phone. The tray tooltip shows **Call active**.
+- **Call audio** shows whether a call is on this PC or on the phone. The tray tooltip shows **Call active**. During a call on this PC, the main sound wave also follows the other person’s voice.
 - To check your mic, click **Test mic** under **Call audio** and speak. The small wave shows what your mic picks up, and Sideplay tells you whether it hears you. The test ends after 15 seconds, or sooner if you click **Stop**, hide the window or get a call. During a call on this PC, the wave shows your mic level by itself.
 - Use headphones to avoid echo.
 

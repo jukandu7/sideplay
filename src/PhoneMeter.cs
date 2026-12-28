@@ -5,12 +5,18 @@ using Windows.Devices.Enumeration;
 
 namespace Sideplay
 {
+    internal interface ILevel : IDisposable
+    {
+        float Read();
+    }
+
     // Read the existing Windows peak meter. No recording client or default device is opened.
-    internal sealed class PhoneMeter : IDisposable
+    internal sealed class PhoneMeter : ILevel
     {
         private const string EndpointFilter = "System.Devices.ClassGuid:=\"{c166523c-fe0c-4a94-a586-f1a80cfbbf3e}\"";
         private const string Instance = "System.Devices.DeviceInstanceId";
         private const string Parent = "System.Devices.Parent";
+        private const string Container = "System.Devices.ContainerId";
         private const string DevicePrefix = @"SWD\MMDEVAPI\";
         private IAudioMeterInformation meter;
 
@@ -32,6 +38,35 @@ namespace Sideplay
             {
                 if (!endpoint.Properties.TryGetValue(Parent, out var parent)) continue;
                 string id = MatchEndpoint(instance as string, parent as string, endpoint.Id);
+                if (id != null) return new PhoneMeter(id);
+            }
+            return null;
+        }
+
+        // The phone's hands-free input carries the other people on a call. It belongs to the same phone.
+        internal static string MatchCall(Guid phone, Guid device, string parent, string deviceId)
+        {
+            if (phone == Guid.Empty || phone != device || parent == null || !parent.StartsWith(@"BTHHFENUM\", StringComparison.OrdinalIgnoreCase)
+                || !deviceId.StartsWith(DevicePrefix + "{0.0.1.", StringComparison.OrdinalIgnoreCase)) return null;
+            return deviceId.Substring(DevicePrefix.Length);
+        }
+
+        private static Guid Group(DeviceInformation device)
+        {
+            object value = null;
+            device?.Properties.TryGetValue(Container, out value);
+            Guid.TryParse(value?.ToString(), out var group);
+            return group;
+        }
+
+        public static async Task<PhoneMeter> FindCall(string sourceId)
+        {
+            var phone = Group(await DeviceInformation.CreateFromIdAsync(sourceId, new[] { Container }));
+            var endpoints = await DeviceInformation.FindAllAsync(EndpointFilter, new[] { Parent, Container }, DeviceInformationKind.Device);
+            foreach (var endpoint in endpoints)
+            {
+                endpoint.Properties.TryGetValue(Parent, out var parent);
+                string id = MatchCall(phone, Group(endpoint), parent as string, endpoint.Id);
                 if (id != null) return new PhoneMeter(id);
             }
             return null;

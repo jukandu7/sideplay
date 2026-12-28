@@ -71,6 +71,7 @@ namespace Sideplay
         {
             CheckSetup();
             CheckMover();
+            await CheckWave();
             await CheckCalls();
             await CheckFailures();
             await CheckPanel();
@@ -125,6 +126,51 @@ namespace Sideplay
             Require(!CallSetup.HasIdentity(), "the check runs without a package identity");
             CheckRemoval();
             Console.WriteLine("Simulated setup states and relaunch guard passed.");
+        }
+
+        private sealed class FakeLevel : ILevel
+        {
+            internal float Now;
+            internal bool Broken, Disposed;
+            public float Read() => Broken ? throw new System.Runtime.InteropServices.COMException() : Now;
+            public void Dispose() => Disposed = true;
+        }
+
+        private static async Task CheckWave()
+        {
+            var window = new Window { ShowInTaskbar = false, ShowActivated = false, Opacity = 0, WindowStyle = WindowStyle.None, AllowsTransparency = true, Width = 1, Height = 1 };
+            // The music meter holds its last level, as Windows can.
+            FakeLevel music = new FakeLevel { Now = .8f }, call = null;
+            bool none = false;
+            using (var wave = new SignalWave(window, new System.Windows.Shapes.Path(), id => Task.FromResult<ILevel>(music),
+                id => Task.FromResult<ILevel>(none ? null : call = new FakeLevel { Now = .3f })))
+            {
+                window.Show();
+                wave.SetSource("a");
+                await Until(() => wave.Level == .8f, "music");
+                wave.SetCall("a");
+                await Until(() => wave.Level == .3f, "the call alone, not a stuck music level");
+                var first = call;
+                wave.SetCall("a");
+                Require(call == first && !first.Disposed, "one meter per call");
+                first.Now = 0;
+                await Until(() => wave.Level == 0, "a quiet call");
+                wave.SetCall(null);
+                await Until(() => wave.Level == .8f && first.Disposed, "music again after the call ends or moves to the phone");
+                wave.SetCall("a");
+                await Until(() => wave.Level == .3f, "next call");
+                call.Broken = true;
+                await Until(() => wave.Level == .8f && call.Disposed, "a failing call meter falls back to music");
+                wave.SetCall(null);
+                none = true;
+                wave.SetCall("a");
+                await Task.Delay(60);
+                Require(wave.Level == .8f, "a missing call meter changes nothing");
+                Require(!music.Disposed, "the music meter stays open");
+            }
+            Require(music.Disposed, "release on exit");
+            window.Close();
+            Console.WriteLine("Simulated wave during calls, ending, moving away and missing meters passed.");
         }
 
         private static void CheckMover()

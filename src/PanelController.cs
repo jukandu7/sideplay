@@ -410,7 +410,10 @@ namespace Sideplay
             linkCheck.IsEnabled = connected;
             link?.Follow(connected ? receiver.Source : null);
             wave.SetSource(connected ? receiver.Source : null);
-            bool silent = connected && wave.State == SignalState.Silent;
+            // Nobody talking on a call is no fault.
+            bool call = connected && link?.State == CallState.Here;
+            wave.SetCall(call ? receiver.Source : null);
+            bool silent = connected && !call && wave.State == SignalState.Silent;
             bool receiving = connected && wave.State == SignalState.Receiving;
             bool empty = Empty, searching = scanning && idle && empty;
             bool warning = silent || (idle && (Phone == null || notice != null) && !searching);
@@ -425,7 +428,7 @@ namespace Sideplay
             Get<System.Windows.Shapes.Path>("Signal").Opacity = connected ? 1 : .74;
             Get<TextBlock>("Hint").Text = searching ? "Looking for paired audio sources…" :
                 silent ? $"Bluetooth is connected. If media is playing, select {Environment.MachineName} on your phone or disconnect and reconnect." :
-                connected && wave.State == SignalState.Unchanged ? "The phone’s audio level hasn’t changed. If you can’t hear playback, disconnect and reconnect." :
+                connected && !call && wave.State == SignalState.Unchanged ? "The phone’s audio level hasn’t changed. If you can’t hear playback, disconnect and reconnect." :
                 receiving ? "Phone audio is reaching Windows. If you can’t hear it, check the output below and the volume mixer." : notice ??
                 (empty ? Missing() :
                 "Hear your phone and game through the same headphones.");
