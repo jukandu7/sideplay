@@ -11,40 +11,57 @@ using Windows.Media.Devices;
 
 namespace Sideplay
 {
-    // Windows carries phone calls. This panel only reports them: it never opens
-    // the microphone or the phone's hands-free devices, which can block a call.
+    // Windows carries phone calls. This panel shows their state and the one-time setup.
+    // It never opens the microphone or the phone's hands-free devices, which can block a call.
     internal sealed class CallPanel : IDisposable
     {
         private readonly Window window;
         private readonly FrameworkElement details;
-        private readonly TextBlock summary, caret, error;
+        private readonly TextBlock summary, caret, error, help, problem;
+        private readonly Button install, remove;
+        private readonly CallSetup setup;
+        private readonly CallLink link;
+        private readonly Action reopen;
+        private string setupProblem;
         private readonly ComboBox mics;
         private readonly Action changed;
         private readonly Func<bool> isCallActive;
         private readonly Func<Task<MicList>> listMics;
         private readonly Action<string> setMic;
         private readonly DispatcherTimer timer;
-        private bool checking, loading, changing, disposed;
+        private bool checking, loading, changing, installing, disposed;
         private int micRequest;
         private bool Expanded => details.Visibility == Visibility.Visible;
-        internal bool Active { get; private set; }
+        private bool windowsCall;
+        internal SetupState Setup { get; private set; }
+        internal bool Active => windowsCall || link?.State == CallState.Here || link?.State == CallState.OnPhone;
         internal bool Watching => timer.IsEnabled;
 
         internal CallPanel(Window window, Action changed, Func<bool> isCallActive = null,
-                           Func<Task<MicList>> listMics = null, Action<string> setMic = null, TimeSpan? interval = null)
+                           Func<Task<MicList>> listMics = null, Action<string> setMic = null, TimeSpan? interval = null,
+                           CallSetup setup = null, CallLink link = null, Action reopen = null, Action remove = null)
         {
             this.window = window;
             this.changed = changed;
             this.isCallActive = isCallActive ?? WindowsCallActive;
             this.listMics = listMics ?? DefaultMic.List;
             this.setMic = setMic ?? DefaultMic.Set;
+            this.setup = setup ?? new CallSetup();
+            this.link = link;
+            this.reopen = reopen;
+            Setup = this.setup.Read();
             details = (FrameworkElement)window.FindName("CallDetails");
             summary = (TextBlock)window.FindName("CallSummary");
             caret = (TextBlock)window.FindName("CallChevron");
             error = (TextBlock)window.FindName("CallError");
             mics = (ComboBox)window.FindName("CallMic");
-            ((TextBlock)window.FindName("CallHelp")).Text =
-                $"Windows handles phone calls. During a call, choose {Environment.MachineName} in your phone’s audio list.";
+            help = (TextBlock)window.FindName("CallHelp");
+            problem = (TextBlock)window.FindName("CallProblem");
+            install = (Button)window.FindName("CallSetup");
+            this.remove = (Button)window.FindName("CallRemove");
+            install.Click += async (s, e) => await Install();
+            this.remove.Click += (s, e) => remove?.Invoke();
+            if (link != null) link.Changed += LinkChanged;
             mics.SelectionChanged += MicPicked;
             // Scrolling over the closed list must not change the mic for every app.
             mics.PreviewMouseWheel += (s, e) => { if (!mics.IsDropDownOpen) e.Handled = true; };
@@ -86,16 +103,58 @@ namespace Sideplay
             try { active = await Task.Run(isCallActive); }
             catch (Exception) { }
             finally { checking = false; }
-            if (disposed || active == Active) return;
-            Active = active;
+            if (disposed || active == windowsCall) return;
+            windowsCall = active;
             Paint();
             changed();
         }
 
+        private void LinkChanged()
+        {
+            if (disposed) return;
+            Paint();
+            changed();
+        }
+
+        internal async Task Install()
+        {
+            if (installing || disposed) return;
+            installing = true;
+            setupProblem = null;
+            Paint();
+            string result;
+            try { result = await setup.Install(); }
+            catch (Exception ex) { result = $"Windows couldn’t set up calls. (0x{ex.HResult:X8})"; }
+            installing = false;
+            if (disposed) return;
+            if (result == null) { reopen?.Invoke(); return; }
+            // An empty result means the user said no, which needs no message.
+            setupProblem = result;
+            Setup = setup.Read();
+            Paint();
+        }
+
         private void Paint()
         {
-            summary.Text = Active ? "Call active" : "Handled by Windows";
-            summary.Foreground = Active ? Brushes.SpringGreen : (Brush)window.Resources["Muted"];
+            var state = link?.State ?? CallState.Off;
+            bool ready = Setup == SetupState.Ready;
+            string trouble = string.IsNullOrEmpty(setupProblem) ? link?.Problem : setupProblem;
+            summary.Text = state == CallState.Here ? "Call on this PC" : state == CallState.OnPhone ? "Call on the phone" :
+                windowsCall ? "Call active" : trouble != null ? "Needs attention" :
+                Setup == SetupState.Unsupported ? "Needs Windows 11" : !ready ? "Setup needed" :
+                state == CallState.Ready ? "Ready for calls" : state == CallState.Connecting ? "Connecting" : "Connect your phone";
+            summary.Foreground = Active ? Brushes.SpringGreen : trouble != null ? Brushes.SandyBrown : (Brush)window.Resources["Muted"];
+            help.Text = ready ? $"Regular phone calls can play here. If a call stays on your phone, choose {Environment.MachineName} in its audio list." :
+                Setup == SetupState.Unsupported ? "Phone calls need Windows 11. Music works without it." :
+                Setup == SetupState.Stuck ? "Calls are set up but didn’t start. Exit Sideplay and open it again, or set up calls again." :
+                "Hear regular phone calls through your headphones. Windows asks for permission once, then Sideplay reopens.";
+            problem.Text = trouble;
+            problem.Visibility = trouble != null ? Visibility.Visible : Visibility.Collapsed;
+            install.Visibility = Setup == SetupState.Needed || Setup == SetupState.Stuck ? Visibility.Visible : Visibility.Collapsed;
+            install.IsEnabled = !installing;
+            install.Content = installing ? "Setting up…" : "Set up calls";
+            remove.Visibility = ready || Setup == SetupState.Stuck ? Visibility.Visible : Visibility.Collapsed;
+            remove.IsEnabled = !installing;
         }
 
         private void InputChanged(object sender, DefaultAudioCaptureDeviceChangedEventArgs args) =>
@@ -140,6 +199,7 @@ namespace Sideplay
             if (disposed) return;
             disposed = true;
             timer.Stop();
+            if (link != null) link.Changed -= LinkChanged;
             MediaDevice.DefaultAudioCaptureDeviceChanged -= InputChanged;
         }
     }

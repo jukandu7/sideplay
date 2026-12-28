@@ -1,14 +1,16 @@
 using System;
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Markup;
 
 [assembly: AssemblyTitle("Sideplay")]
 [assembly: AssemblyDescription("Bluetooth audio receiver")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 
 namespace Sideplay
 {
@@ -36,8 +38,39 @@ namespace Sideplay
         }
 
         [STAThread]
-        static void Main(string[] args)
+        static int Main(string[] args)
         {
+            if (args.Length == 2 && args[0] == CallSetup.InstallArgument) return CallSetup.InstallElevated(args[1]);
+            // Calls need the identity from the package entry. Without it, music works as usual.
+            if (CallSetup.ShouldRelaunch(args, new CallSetup().Read()) && CallSetup.Relaunch(args)) return 0;
+            var next = Run(args, out bool wasConnected);
+            if (next == AfterExit.Reopen) Reopen(wasConnected ? new[] { "--connect" } : new string[0]);
+            else if (next == AfterExit.RemoveCalls) RemoveCalls();
+            return 0;
+        }
+
+        private static void Reopen(string[] args)
+        {
+            if (CallSetup.Relaunch(args)) return;
+            var fallback = string.Join(" ", args) + " " + CallSetup.PackagedArgument;
+            Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, fallback) { UseShellExecute = false });
+        }
+
+        // Windows may close this process as soon as the package is gone.
+        private static void RemoveCalls()
+        {
+            try { Task.Run(CallSetup.RemoveAll).GetAwaiter().GetResult(); }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Couldn’t remove the call setup. Open Sideplay and try again. (0x{ex.HResult:X8})",
+                    "Sideplay", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private static AfterExit Run(string[] args, out bool wasConnected)
+        {
+            var next = AfterExit.Nothing;
+            wasConnected = false;
             bool startInTray = Array.Exists(args, arg => arg == StartupSetting.TrayArgument);
             using (var show = new EventWaitHandle(false, EventResetMode.AutoReset,
                         @"Local\Sideplay.Show.209C7FF8", out bool first))
@@ -45,7 +78,7 @@ namespace Sideplay
                 if (!first)
                 {
                     if (!startInTray) show.Set();
-                    return;
+                    return next;
                 }
                 try
                 {
@@ -67,6 +100,8 @@ namespace Sideplay
                             else app.Run(window);
                         }
                         finally { registration.Unregister(null); }
+                        next = panel.Next;
+                        wasConnected = panel.WasConnected;
                     }
                 }
                 catch (Exception ex)
@@ -74,6 +109,7 @@ namespace Sideplay
                     MessageBox.Show(ex.GetBaseException().Message, "Sideplay", MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             }
+            return next;
         }
     }
 }

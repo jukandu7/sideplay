@@ -12,6 +12,8 @@ using Forms = System.Windows.Forms;
 
 namespace Sideplay
 {
+    internal enum AfterExit { Nothing, Reopen, RemoveCalls }
+
     internal sealed class PanelController : IDisposable
     {
         // Application.Current is cleared before Program.Main disposes this controller.
@@ -20,6 +22,9 @@ namespace Sideplay
         private readonly Receiver receiver;
         private readonly SignalWave wave;
         private readonly CallPanel calls;
+        private readonly CallLink link;
+        internal AfterExit Next { get; private set; }
+        internal bool WasConnected { get; private set; }
         private readonly StartupSetting startup;
         private readonly CheckBox startWithWindows;
         private readonly ComboBox phones;
@@ -43,7 +48,8 @@ namespace Sideplay
 
         public PanelController(Window window, bool enableTray = true, Receiver playbackReceiver = null,
                                StartupSetting startupSetting = null, string preferencesKey = @"Software\Sideplay",
-                               bool connectOnce = false)
+                               bool connectOnce = false, CallSetup callSetup = null,
+                               Func<string, Task<ICallPhone>> openCalls = null)
         {
             this.window = window;
             connectOnFirstScan = connectOnce;
@@ -55,7 +61,10 @@ namespace Sideplay
             RefreshStartup();
             startWithWindows.Click += ChangeStartup;
             receiver = playbackReceiver ?? new Receiver(Post, id => new Playback(id));
-            calls = new CallPanel(window, Paint);
+            // Without the package identity Windows refuses call access, so nothing is tried.
+            if (openCalls != null) link = new CallLink(Post, openCalls);
+            else if (CallSetup.HasIdentity()) link = new CallLink(Post, CallPhone.Open, CallPhone.Sweep);
+            calls = new CallPanel(window, Paint, setup: callSetup, link: link, reopen: () => Leave(AfterExit.Reopen), remove: RemoveCalls);
             wave.SignalChanged += Paint;
             linkCheck.Tick += (s, e) => receiver.VerifyLink();
             receiver.Updated += message => { notice = message; Paint(); };
@@ -166,6 +175,20 @@ namespace Sideplay
             window.Close();
         }
 
+        private void Leave(AfterExit next)
+        {
+            Next = next;
+            WasConnected = receiver.Busy;
+            Exit();
+        }
+
+        private void RemoveCalls()
+        {
+            if (MessageBox.Show(window, "Remove call setup? Sideplay will close. Music still works when you open it again.",
+                    "Sideplay", MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK)
+                Leave(AfterExit.RemoveCalls);
+        }
+
         private void Launch(string target)
         {
             try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); }
@@ -243,6 +266,7 @@ namespace Sideplay
             bool idle = !receiver.Busy;
             bool connected = receiver.State == Phase.Connected;
             linkCheck.IsEnabled = connected;
+            link?.Follow(connected ? Phone?.Id : null);
             wave.SetSource(connected ? Phone?.Id : null);
             bool silent = connected && wave.State == SignalState.Silent;
             bool receiving = connected && wave.State == SignalState.Receiving;
@@ -285,6 +309,7 @@ namespace Sideplay
             window.Closing -= OnClosing;
             application.SessionEnding -= OnSessionEnding;
             calls.Dispose();
+            link?.Dispose();
             linkCheck.Stop();
             wave.SignalChanged -= Paint;
             wave.Dispose();

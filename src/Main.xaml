@@ -200,6 +200,9 @@
           </Button>
           <StackPanel Name="CallDetails" Visibility="Collapsed" Margin="14,0,14,13">
             <TextBlock Name="CallHelp" Foreground="#CFD7E9" TextWrapping="Wrap" FontSize="13" LineHeight="18"/>
+            <TextBlock Name="CallProblem" Visibility="Collapsed" Foreground="SandyBrown" TextWrapping="Wrap" FontSize="13" LineHeight="18"
+                       Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>
+            <Button Name="CallSetup" Visibility="Collapsed" Margin="0,10,0,0" Height="38" Background="#212838" Content="Set up calls"/>
             <TextBlock Style="{StaticResource Label}" Margin="0,10,0,6" Text="Windows microphone"/>
             <ComboBox Name="CallMic" AutomationProperties.Name="Windows microphone" Height="38" FontSize="13" IsEnabled="False"
                       Template="{StaticResource DevicePicker}" DisplayMemberPath="Name" Margin="0,0,0,8"/>
@@ -208,6 +211,8 @@
                        Text="Couldn’t change the microphone. Choose it in Windows sound settings."/>
             <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap"
                        Text="Changes the default mic for all Windows apps. Sideplay doesn’t use the mic itself."/>
+            <Button Name="CallRemove" Visibility="Collapsed" Margin="-9,6,0,-5" HorizontalAlignment="Left" FontSize="12" FontWeight="Normal"
+                    Foreground="{StaticResource Muted}" Content="Remove call setup"/>
           </StackPanel>
         </StackPanel>
       </Border>

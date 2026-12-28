@@ -37,9 +37,9 @@ namespace Sideplay
             Func<bool> read = () => false;
             int repaints = 0;
             var panel = new CallPanel(window, () => repaints++, () => read(),
-                NoMics, id => { }, TimeSpan.FromHours(1));
+                NoMics, id => { }, TimeSpan.FromHours(1), new FakeSetup());
             await panel.Check();
-            Require(!panel.Active && summary.Text == "Handled by Windows" && repaints == 0, "idle without a call");
+            Require(!panel.Active && summary.Text == "Connect your phone" && repaints == 0, "idle without a call");
             read = () => true;
             await panel.Check();
             await panel.Check();
@@ -47,7 +47,7 @@ namespace Sideplay
             Require(window.Title == title, "title keeps only the version");
             read = () => throw new InvalidOperationException("Simulated API failure");
             await panel.Check();
-            Require(!panel.Active && summary.Text == "Handled by Windows" && repaints == 2, "clear after an API failure");
+            Require(!panel.Active && summary.Text == "Connect your phone" && repaints == 2, "clear after an API failure");
             read = () => true;
             await panel.Check();
             Require(panel.Active, "recover after an API failure");
@@ -75,7 +75,7 @@ namespace Sideplay
             int reads = 0;
             var panel = new CallPanel(Program.LoadWindow(), () => { },
                 () => { Interlocked.Increment(ref reads); return true; },
-                NoMics, id => { }, TimeSpan.FromMilliseconds(20));
+                NoMics, id => { }, TimeSpan.FromMilliseconds(20), new FakeSetup());
             await Until(() => reads >= 2 && panel.Active);
             panel.Dispose();
             await Task.Delay(50);
@@ -137,7 +137,7 @@ namespace Sideplay
                     writes++;
                     if (fail) throw new InvalidOperationException("Simulated failure");
                     current = id;
-                }, TimeSpan.FromHours(1)))
+                }, TimeSpan.FromHours(1), new FakeSetup()))
             {
                 await panel.RefreshMics();
                 Require(Selected() == "usb" && picker.IsEnabled && details.Visibility == Visibility.Collapsed, "show the Windows default");

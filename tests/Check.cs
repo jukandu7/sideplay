@@ -25,6 +25,7 @@ namespace Sideplay
                     CheckReconnectPreference();
                     await ReceiverTests.Run();
                     await CallTests.Run();
+                    await LinkTests.Run();
                     await Inspect();
                     // Match Program.Main: the tray controller outlives the WPF event loop.
                     var window = Program.LoadWindow();
@@ -219,6 +220,11 @@ namespace Sideplay
                 Console.WriteLine("Window title: " + window.Title);
                 Console.WriteLine($"Playback sources: {phones.Items.Count}");
                 Console.WriteLine("Selected: " + (phones.SelectedItem as PlaybackSource)?.Name);
+                // Read-only: finds the matching call device without asking for access.
+                foreach (PlaybackSource phone in phones.Items)
+                    Console.WriteLine("Call device matches the phone: " + (await CallPhone.Find(phone.Id) != null));
+                Console.WriteLine("Call setup: " + new CallSetup().Read() + ", embedded package: " +
+                    (typeof(Program).Assembly.GetManifestResourceStream("Calls.msix")?.Length > 0));
                 Console.WriteLine("Windows output: " + ((TextBlock)window.FindName("Output")).Text);
                 Console.WriteLine("Status: " + ((TextBlock)window.FindName("Status")).Text);
                 if (((Button)window.FindName("Action")).IsEnabled != (phones.Items.Count > 0))

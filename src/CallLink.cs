@@ -1,0 +1,216 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Windows.Devices.Enumeration;
+
+namespace Sideplay
+{
+    internal enum CallState { Off, Connecting, Ready, Here, OnPhone, Problem }
+
+    internal sealed class CallInfo
+    {
+        internal readonly string Id;
+        internal readonly bool Live, Here;
+        internal CallInfo(string id, bool live, bool here) { Id = id; Live = live; Here = here; }
+    }
+
+    internal interface ICallPhone
+    {
+        bool Registered { get; }
+        Task<DeviceAccessStatus> Request();
+        void Register();
+        void Unregister();
+        Task<bool> Connect();
+        Task<bool> FindLine();
+        Task<CallInfo[]> Calls();
+        Task Move(string call);
+    }
+
+    // Offers this PC for the connected phone's calls. Windows carries the sound and the
+    // microphone. Every failure stays here, so calls can never interrupt music.
+    internal sealed class CallLink : IDisposable
+    {
+        internal const string Denied = "Another app, such as Phone Link, handles this phone’s calls. Turn off Calls there, then reconnect.";
+        internal const string Refused = "Windows didn’t allow access to this phone’s calls. Music still works.";
+        internal const string Failed = "Couldn’t connect to this phone’s calls. Music still works. To try again, disconnect and reconnect.";
+
+        private readonly Action<Action> post;
+        private readonly Func<string, Task<ICallPhone>> open;
+        private readonly TimeSpan limit, interval, retry;
+        // Ids of calls already moved or seen on this PC. The user's later choice stands.
+        private readonly HashSet<string> settled = new HashSet<string>();
+        private CancellationTokenSource session;
+        private Task work;
+        private string source;
+        private bool disposed;
+
+        internal event Action Changed;
+        internal CallState State { get; private set; }
+        internal string Problem { get; private set; }
+
+        internal CallLink(Action<Action> post, Func<string, Task<ICallPhone>> open, Func<Task> sweep = null,
+                          TimeSpan? limit = null, TimeSpan? interval = null, TimeSpan? retry = null)
+        {
+            this.post = post;
+            this.open = open;
+            this.limit = limit ?? TimeSpan.FromSeconds(8);
+            this.interval = interval ?? TimeSpan.FromSeconds(.5);
+            this.retry = retry ?? TimeSpan.FromSeconds(5);
+            // Release anything an earlier crash left registered before starting.
+            work = sweep == null ? Task.CompletedTask : Task.Run(sweep);
+        }
+
+        // Call on the UI thread. Null means no phone is connected.
+        internal void Follow(string phone)
+        {
+            if (disposed || phone == source) return;
+            source = phone;
+            session?.Cancel();
+            session = null;
+            if (phone != null)
+            {
+                var current = session = new CancellationTokenSource();
+                var before = work;
+                work = Task.Run(() => Run(phone, before, current));
+            }
+            Set(phone == null ? CallState.Off : CallState.Connecting, null);
+        }
+
+        private void Set(CallState state, string problem)
+        {
+            if (State == state && Problem == problem) return;
+            State = state;
+            Problem = problem;
+            Changed?.Invoke();
+        }
+
+        private void Report(CancellationTokenSource from, CallState state, string problem = null) =>
+            post(() => { if (!disposed && session == from) Set(state, problem); });
+
+        private async Task Run(string phone, Task before, CancellationTokenSource current)
+        {
+            // The previous phone is released first.
+            try { await Within(before, CancellationToken.None); }
+            catch (Exception) { }
+            for (int tries = 1; !current.IsCancellationRequested; tries++)
+            {
+                try
+                {
+                    string refused = await Attempt(phone, current, () => tries = 0);
+                    if (refused != null) Report(current, CallState.Problem, refused);
+                    return;
+                }
+                catch (Exception) when (!current.IsCancellationRequested)
+                {
+                    if (tries >= 3)
+                    {
+                        Report(current, CallState.Problem, Failed);
+                        return;
+                    }
+                    Report(current, CallState.Connecting);
+                }
+                catch (Exception) { return; }
+                try { await Task.Delay(retry, current.Token); }
+                catch (OperationCanceledException) { return; }
+            }
+        }
+
+        private async Task<string> Attempt(string id, CancellationTokenSource current, Action ready)
+        {
+            var token = current.Token;
+            token.ThrowIfCancellationRequested();
+            var phone = await Within(Task.Run(() => open(id)), token);
+            var access = await Within(Task.Run(phone.Request), token);
+            if (access == DeviceAccessStatus.DeniedBySystem) return Denied;
+            if (access != DeviceAccessStatus.Allowed) return Refused;
+            Task registering = Task.CompletedTask;
+            try
+            {
+                registering = Task.Run(() =>
+                {
+                    if (phone.Registered) phone.Unregister();
+                    phone.Register();
+                });
+                await Within(registering, token);
+                if (!await Within(Task.Run(phone.Connect), token)) throw new InvalidOperationException("Calls did not connect");
+                for (int looks = 1; !await Within(Task.Run(phone.FindLine), token); looks++)
+                {
+                    if (looks >= 5) throw new InvalidOperationException("No phone line");
+                    await Task.Delay(interval, token);
+                }
+                await Watch(phone, current, ready);
+                return null;
+            }
+            finally
+            {
+                // A registration that finishes late is still undone.
+                var release = registering.ContinueWith(t => { if (phone.Registered) phone.Unregister(); }, TaskScheduler.Default);
+                try { await Within(release, CancellationToken.None); }
+                catch (Exception) { }
+            }
+        }
+
+        private async Task Watch(ICallPhone phone, CancellationTokenSource current, Action ready)
+        {
+            var token = current.Token;
+            for (int misses = 0; ; )
+            {
+                CallInfo[] calls;
+                try
+                {
+                    calls = await Within(Task.Run(phone.Calls), token);
+                    misses = 0;
+                    ready();
+                }
+                catch (Exception) when (!token.IsCancellationRequested && ++misses < 6)
+                {
+                    await Task.Delay(interval, token);
+                    continue;
+                }
+                token.ThrowIfCancellationRequested();
+                foreach (var call in calls)
+                {
+                    if (call.Here) settled.Add(call.Id);
+                    else if (call.Live && settled.Add(call.Id)) Quietly(Task.Run(() => phone.Move(call.Id)));
+                }
+                Report(current, calls.Any(c => c.Here) ? CallState.Here :
+                    calls.Any(c => c.Live) ? CallState.OnPhone : CallState.Ready);
+                await Task.Delay(interval, token);
+            }
+        }
+
+        private static void Quietly(Task task) => task.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+
+        // Windows call APIs can hang. Stop waiting after the limit or a disconnect.
+        private async Task Within(Task task, CancellationToken token)
+        {
+            using (var done = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                bool finished = await Task.WhenAny(task, Task.Delay(limit, done.Token)) == task;
+                done.Cancel();
+                if (!finished) Quietly(task);
+                token.ThrowIfCancellationRequested();
+                if (!finished) throw new TimeoutException();
+                await task;
+            }
+        }
+
+        private async Task<T> Within<T>(Task<T> task, CancellationToken token)
+        {
+            await Within((Task)task, token);
+            return await task;
+        }
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            session?.Cancel();
+            // The work never waits for the UI thread, so this cannot deadlock.
+            try { work.Wait(limit + TimeSpan.FromSeconds(1)); }
+            catch (AggregateException) { }
+        }
+    }
+}

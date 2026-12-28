@@ -21,16 +21,22 @@ Click **X** to keep listening in the background. To quit, right-click the Sidepl
 <details>
 <summary>Can I use my PC headphones and microphone for phone calls?</summary>
 
-Yes, for regular phone calls, but you currently need Microsoft’s **Phone Link** app. Set it up with your phone and keep its **Calls** setting on. Without it, calls stay on your phone.
+Yes, for regular phone calls on Windows 11. Calls need a one-time setup. Music works without it.
 
-During a call, choose your PC in your phone’s audio list. Windows handles the call, not Sideplay, and Phone Link pops up on each call.
+1. If you use Microsoft’s **Phone Link**, turn off its **Calls** setting. Only one app can handle your phone’s calls.
+2. In Sideplay, expand **Call audio** and click **Set up calls**. Approve the Windows prompt, which needs an administrator account. Sideplay then reopens.
+3. Connect your phone. When **Ready for calls** appears, Sideplay asks Windows to play each call on your PC. If a call stays on your phone, choose your PC in the phone’s audio list. If you move a call back to your phone, Sideplay leaves it there.
 
+- Setup installs a small Windows package that points to the folder with **Sideplay.exe**. If you move the file, click **Set up calls** again. App updates in the same folder don’t need it.
+- **The call package is unsigned.** Microsoft intends unsigned packages for testing, so treat call support as experimental.
+- To undo setup, click **Remove call setup** under **Call audio**. Sideplay closes, and music still works when you open it again.
+- Calls from Android phones haven’t been tested.
 - **Discord on iPhone doesn’t work yet.** When you choose your PC, the audio jumps back to the iPhone, even with Sideplay closed.
 - To change your mic, expand **Call audio** in Sideplay and pick one from the list. **This changes the default mic for all your Windows apps**, and Windows remembers it. The list also follows changes you make in Windows sound settings.
-- **Call active** appears in Sideplay and its tray tooltip while Windows reports a call.
+- **Call audio** shows whether a call is on this PC or on the phone. The tray tooltip shows **Call active**.
 - Use headphones to avoid echo.
 
-Sideplay never opens your microphone or records audio. The **Call audio** section is in the 1.2.0 source build. The v1.0.15 download supports media playback only.
+Windows carries the call and uses its default mic. Sideplay never opens your microphone or records audio. The **Call audio** section is in the 1.3.0 source build. The v1.0.15 download supports media playback only.
 
 </details>
 
@@ -83,7 +89,7 @@ Sideplay makes no recordings and stores no pairing information. Windows handles 
 <details>
 <summary>Requirements, updates and download verification</summary>
 
-Use Windows 10 (build 19041 or later) or Windows 11 on an x64 PC with Bluetooth and .NET Framework 4.8. Your phone must support Bluetooth media audio (A2DP).
+Use Windows 10 (build 19041 or later) or Windows 11 on an x64 PC with Bluetooth and .NET Framework 4.8. Phone calls need Windows 11. Your phone must support Bluetooth media audio (A2DP).
 
 To update, choose **Exit Sideplay** from the tray menu, replace the old **Sideplay.exe** with the new one and open it again.
 
@@ -102,13 +108,13 @@ The app is unsigned. To verify the download, compare the SHA-256 hash of **Sidep
 
 ### Build and check
 
-The x64 executable targets Windows 10 build 19041 or later with .NET Framework 4.8 and Bluetooth audio support. To build, install Visual Studio Build Tools with the Roslyn C# compiler and Windows SDK 10.0.19041 or later. Choose **Exit Sideplay** in the tray menu before rebuilding. From PowerShell in this folder, run
+The x64 executable targets Windows 10 build 19041 or later with .NET Framework 4.8 and Bluetooth audio support. To build, install Visual Studio Build Tools with the Roslyn C# compiler and Windows SDK 10.0.22000 or later, including its app packaging tools (makeappx). Choose **Exit Sideplay** in the tray menu before rebuilding. From PowerShell in this folder, run
 
 ```powershell
 .\build.ps1
 .\build.ps1 -Check
 ```
 
-The first command produces a standalone `bin\Sideplay.exe`. The check simulates Android and iPhone selection, switching, reconnection, tray behavior and the call indicator. It also reads the real paired playback sources, default output, microphone list and Windows call state, sets the default microphone to the one already in use, and renders the panel offscreen to `obj\preview.png`. It never opens a Bluetooth playback connection or a microphone. The local preview can contain your device names. Both output folders are ignored by Git.
+The first command produces a standalone `bin\Sideplay.exe`. The check simulates Android and iPhone selection, switching, reconnection, tray behavior, call setup and call handling. It also reads the real paired playback sources, default output, microphone list and Windows call state, sets the default microphone to the one already in use, and renders the panel offscreen to `obj\preview.png`. It never opens a Bluetooth playback connection or a microphone, installs the call package, registers for calls or asks for administrator rights. The local preview can contain your device names. Both output folders are ignored by Git.
 
 </details>
