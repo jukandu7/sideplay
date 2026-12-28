@@ -53,10 +53,9 @@ namespace Sideplay
             this.open = open ?? (test => new MicLevel(test));
             this.limit = limit ?? TimeSpan.FromSeconds(15);
             this.patience = patience ?? TimeSpan.FromSeconds(4);
-            wave = new WaveView((Panel)window.FindName("MicWave"));
+            wave = new WaveView((System.Windows.Shapes.Path)window.FindName("MicWave"));
             button = (Button)window.FindName("MicTest");
             text = (TextBlock)window.FindName("MicResult");
-            wave.Clear();
             text.Text = Idle;
             button.Click += Clicked;
             timer.Tick += Tick;

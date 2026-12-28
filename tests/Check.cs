@@ -72,83 +72,54 @@ namespace Sideplay
 
             var wave = new WaveHistory();
             double time = 0;
-            // Three meter readings for each step of the wave.
-            bool Feed(float peak, int steps = 1)
+            bool Feed(float peak, double seconds)
             {
                 bool active = false;
-                for (int i = 0; i < steps * 3; i++) active = wave.Push(peak, time += WaveHistory.Step / 3);
+                for (double end = time + seconds; time < end - .001; ) active = wave.Push(peak, time += .015);
                 return active;
             }
-            double Reach()
-            {
-                double best = 0;
-                foreach (var curve in wave.Draw(time))
-                    best = Math.Max(best, Math.Max(WaveHistory.Middle - curve.Bounds.Top, curve.Bounds.Bottom - WaveHistory.Middle));
-                return best / WaveHistory.Tallest;
-            }
-            string Look(double at) => string.Join("|", wave.Draw(at).Select(c => c.ToString()));
+            double[] Bars() => Enumerable.Range(0, WaveHistory.Count).Select(wave.Height).ToArray();
+            string Look() => wave.Draw().ToString();
 
-            if (wave.Push(0, 0) || Look(0) != Look(5) || Reach() > .001) throw new Exception("Silence should be one still, flat line.");
-            double travel = WaveHistory.Count * WaveHistory.Step;
-            if (travel < 3 || travel > 4) throw new Exception("Sound should take 3 to 4 seconds to cross.");
-            Feed(.05f, 60);
-            Feed(.9f, 2);
-            double beat = Math.Max(wave.Level(0), wave.Level(1));
-            if (beat < .6) throw new Exception("A beat should rise at once.");
-            Feed(.05f, 10);
-            if (Math.Max(wave.Level(10), wave.Level(11)) != beat || wave.Level(0) > beat / 2)
-                throw new Exception("A beat should travel to the headphones, then settle.");
-            for (int i = 1; i <= WaveHistory.Count; i++)
-                if (wave.Level(i - 1) < wave.Level(i) - .151 || wave.Level(i - 1) > wave.Level(i) + .601)
-                    throw new Exception("The height should never jump.");
-            // Constant loud sound used to fill the whole wave.
-            wave = new WaveHistory();
-            Feed(.9f, 120);
-            double steady = wave.Level(5);
-            if (steady < .4 || steady > .67 || Reach() < .45 || Reach() > .72) throw new Exception("Constant loud sound should keep headroom.");
-            if (Look(time) == Look(time + .02)) throw new Exception("Sound should glide between steps.");
-            // No corners: neighboring slopes stay close even across a hard beat.
-            double sharpest = 0;
-            var bend = new WaveHistory();
-            for (int i = 0; i < 400; i++) bend.Push(i % 40 < 6 ? 1f : .03f, i * .015);
-            foreach (var curve in bend.Draw(6))
+            string dots = Look();
+            if (Feed(0, 1) || Look() != dots || Bars().Any(h => h != WaveHistory.Dot)) throw new Exception("Silence should be still dots.");
+            // One beat enters beside the phone, keeps its height and crosses in 1.8 seconds.
+            Feed(1, .15);
+            double beat = Bars().Max();
+            if (Array.IndexOf(Bars(), beat) > 3 || beat < 20) throw new Exception("A beat should rise at once beside the phone.");
+            int start = Array.IndexOf(Bars(), beat);
+            Feed(0, .9);
+            int moved = Enumerable.Range(0, 40).First(i => wave.Height(i) == beat) - start;
+            if (Math.Abs(moved - WaveHistory.Count / 2.0) > 1.5) throw new Exception("A beat should be halfway after 0.9 seconds.");
+            string before = Look();
+            Feed(0, .015);
+            if (Look() == before) throw new Exception("Bars should glide between steps.");
+            Feed(0, 3);
+            if (Feed(0, .1) || Bars().Any(h => h != WaveHistory.Dot)) throw new Exception("The wave should settle into dots.");
+            before = Look();
+            Feed(0, 1);
+            if (Look() != before) throw new Exception("Settled dots should hold still.");
+            // Constant loud sound used to fill every bar.
+            Feed(.9f, 12);
+            var loud = Bars();
+            if (loud.Max() > 45 || loud.Max() < 24 || loud.Min() > loud.Max() * .6 || loud.Distinct().Count() < 20)
+                throw new Exception("Constant loud sound should keep headroom and uneven bars.");
+            Feed(.03f, 12);
+            if (Bars().Average() * 2.5 > loud.Average() || Bars().Max() <= WaveHistory.Dot)
+                throw new Exception("Quiet sound should be small but visible.");
+            Feed(0, 6);
+            for (int i = 0; i < 40; i++)
             {
-                var shape = PathGeometry.CreateFromGeometry(curve).Figures[0];
-                var points = new[] { shape.StartPoint }.Concat(shape.Segments.SelectMany(p => p is PolyLineSegment l ? l.Points.AsEnumerable() : new[] { ((LineSegment)p).Point })).ToArray();
-                for (int i = 2; i < points.Length; i++)
-                    sharpest = Math.Max(sharpest, Math.Abs(points[i].Y - 2 * points[i - 1].Y + points[i - 2].Y));
+                Feed(i % 4 == 0 ? 1 : 0, .1);
+                if (Bars().Max() > 64) throw new Exception("Wave exceeds its space.");
             }
-            if (sharpest > 3) throw new Exception("The wave has a sharp corner.");
-            // The whole wave answers a beat within a tenth of a second and then settles.
-            wave = new WaveHistory();
-            Feed(.25f, 120);
-            double before = Reach(), swollen = 0;
-            for (int i = 0; i < 7; i++) wave.Push(.9f, time += .015);
-            swollen = Reach();
-            Feed(.25f, 40);
-            if (swollen < before * 1.12 || Reach() > swollen) throw new Exception("The wave should breathe with a beat.");
-            // Loud and quiet parts must differ at any playback volume.
-            foreach (float volume in new[] { 1f, .1f })
-            {
-                wave = new WaveHistory();
-                for (int i = 0; i < 6; i++) Feed(volume * (i % 2 == 0 ? .9f : .12f), 20);
-                if (wave.Level(26) < 2 * wave.Level(6) || wave.Level(6) < .01) throw new Exception("Quiet sound should be small but visible.");
-            }
-            for (int i = 0; i < 300; i++)
-            {
-                Feed(i % 9 == 0 ? 1 : .05f);
-                if (Reach() > 1) throw new Exception("Wave exceeds its space.");
-            }
-            Feed(0, WaveHistory.Count + 12);
-            if (Feed(0) || Look(time) != Look(time + 9) || Reach() > .001) throw new Exception("Wave did not settle into a flat line.");
             RenderWaves();
             // Time lost to a busy PC is skipped, not replayed.
-            Feed(.5f);
+            before = Look();
             time += 60;
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            Feed(.5f);
-            if (clock.ElapsedMilliseconds > 100) throw new Exception("A pause should not replay old sound.");
-            Console.WriteLine("Phone isolation, traveling beats, headroom, quiet sound and silence passed.");
+            wave.Push(1, time);
+            if (time < 60 || Bars().Count(h => h > WaveHistory.Dot) == 0) throw new Exception("A pause should not clear or replay the wave.");
+            Console.WriteLine("Phone isolation, traveling bars, headroom, quiet sound and silence passed.");
         }
 
         // Frames of made-up sound in order, for a person to look at.
@@ -156,37 +127,34 @@ namespace Sideplay
         {
             var random = new Random(7);
             double Noise() => .7 + .3 * random.NextDouble();
-            // Speech, a beat, constant loud music, a quiet passage and sound that stops.
+            // Music, voice, constant loud sound, a quiet passage and sound that stops.
             var sounds = new Func<double, double>[]
             {
+                t => Math.Min(1, .25 * Noise() + .75 * Math.Exp(-9 * (t % .5)) + .3 * Math.Exp(-14 * ((t + .25) % .5))),
                 t => Math.Sin(t * 2.1) > -.45 ? .3 * Math.Pow(Math.Abs(Math.Sin(t * 9)), 1.5) * Noise() + .004 : .003,
-                t => Math.Min(1, .3 * Noise() + .75 * Math.Exp(-9 * (t % .5))),
-                t => .85 * Noise(),
-                t => t < 4.5 ? .7 * Noise() : .05 * Noise(),
-                t => t < 6 ? .5 * Noise() : 0,
+                t => .9 * Noise(),
+                t => t < 6.6 ? .7 * Noise() : .04 * Noise(),
+                t => t < 6.6 ? .5 * Noise() : 0,
             };
             const int shots = 5, wide = 240, high = 70;
             var sheet = new StackPanel { Background = new SolidColorBrush(Color.FromRgb(26, 32, 46)) };
-            foreach (string name in new[] { "Signal", "MicWave" })
-                foreach (var sound in sounds)
+            foreach (var sound in sounds)
+            {
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Height = high };
+                sheet.Children.Add(row);
+                var history = new WaveHistory();
+                double time = 0;
+                for (int shot = 0; shot < shots; shot++)
                 {
-                    var row = new StackPanel { Orientation = Orientation.Horizontal, Height = high };
-                    sheet.Children.Add(row);
-                    var history = new WaveHistory();
-                    double time = 0;
-                    for (int shot = 0; shot < shots; shot++)
-                    {
-                        for (double end = time + (shot == 0 ? 6 : .4); time < end; time += .015) history.Push((float)sound(time), time);
-                        var panel = (Grid)Program.LoadWindow().FindName(name);
-                        ((Viewbox)panel.Parent).Child = null;
-                        panel.Margin = new Thickness(6, 3, 6, 3);
-                        var curves = history.Draw(time);
-                        for (int i = 0; i < panel.Children.Count; i++)
-                            ((System.Windows.Shapes.Path)panel.Children[i]).Data = curves[Math.Max(0, i - 1)];
-                        row.Children.Add(panel);
-                    }
+                    for (double end = time + (shot == 0 ? 6 : .7); time < end; time += .015) history.Push((float)sound(time), time);
+                    var path = (System.Windows.Shapes.Path)Program.LoadWindow().FindName("Signal");
+                    ((Viewbox)path.Parent).Child = null;
+                    path.Margin = new Thickness(6, 3, 6, 3);
+                    path.Data = history.Draw();
+                    row.Children.Add(path);
                 }
-            var size = new Size(wide * shots, high * sounds.Length * 2);
+            }
+            var size = new Size(wide * shots, high * sounds.Length);
             sheet.Measure(size);
             sheet.Arrange(new Rect(size));
             sheet.UpdateLayout();

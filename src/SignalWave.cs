@@ -3,178 +3,101 @@ using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 
 namespace Sideplay
 {
-    // The recent sound level, from newest beside the phone to oldest beside the headphones.
-    // Smooth curves drift across at one steady speed, and the level sets their height.
+    // Bars travel from the phone to the headphones. Each keeps the height it got from the
+    // sound level when it entered, so beats and pauses pass across.
     internal sealed class WaveHistory
     {
-        internal const int Count = 45, Layers = 3;
-        internal const double Step = .075;
-        internal const double Width = 228, Middle = 32, Tallest = 28;
-        private const double Speed = Width / (Count * Step);
-        // Length, height, drift and starting point. The layers cross and separate as they move.
-        private static readonly double[,] Shapes = { { 62, 1, 1, 0 }, { 44, -.72, .86, 1.1 }, { 88, .55, 1.12, 2.3 } };
-        private static readonly double[] Blend = { .05, .12, .2, .26, .2, .12, .05 };
-        private readonly double[] levels = new double[Count + 2];
-        private double next = double.NaN, loudest, sum, ceiling, floor, average, pulse;
-        private int reads, remaining;
+        internal const int Count = 31;
+        internal const double Crossing = 1.8, Width = 228, Dot = 3.4;
+        private const double Area = 64, Pitch = Width / Count, Tallest = 66;
+        // Newest first: height from the level, and each bar's own share of it.
+        private readonly double[] heights = new double[40], shares = new double[40];
+        private double level, average, scroll, last = double.NaN;
+        private int born;
 
         // Returns true while there is something to redraw.
         internal bool Push(float peak, double seconds)
         {
-            if (!(peak > .0005f)) peak = 0;
-            if (peak == 0 && remaining == 0)
+            // Time lost to a busy PC is skipped, not replayed.
+            double dt = double.IsNaN(last) ? 0 : Math.Max(0, Math.Min(.1, seconds - last));
+            last = seconds;
+            double now = Loudness(peak);
+            level += (now - level) * (1 - Math.Exp(-dt / (now > level ? .02 : .14)));
+            average += (level - average) * (1 - Math.Exp(-dt / 1.5));
+            double height = 1 - Math.Exp(-1.15 * (.62 * level + 1.5 * Math.Max(0, level - average)));
+            if (now == 0 && height < .004) height = 0;
+            // Once every bar is a dot, hold them still.
+            if (now == 0 && height == 0 && Enumerable.Range(0, Count + 1).All(i => Height(i) <= Dot)) return false;
+            scroll += dt * Count / Crossing;
+            while (scroll >= 1)
             {
-                next = double.NaN;
-                loudest = sum = ceiling = floor = pulse = 0;
-                reads = 0;
-                return false;
+                scroll -= 1;
+                Array.Copy(heights, 0, heights, 1, heights.Length - 1);
+                Array.Copy(shares, 0, shares, 1, shares.Length - 1);
+                heights[0] = height;
+                shares[0] = .42 + .58 * Hash(++born);
             }
-            // Start at once after silence, and never replay time lost to a busy PC.
-            if (double.IsNaN(next) || seconds - next > .5) next = seconds;
-            loudest = Math.Max(loudest, peak);
-            sum += peak;
-            reads++;
-            while (seconds >= next)
-            {
-                Array.Copy(levels, 0, levels, 1, levels.Length - 1);
-                // Part peak and part average, so dense sound keeps its ups and downs.
-                if (reads > 0) levels[0] = Shape(.5 * loudest + .5 * sum / reads);
-                remaining = levels[0] > 0 ? levels.Length : Math.Max(0, remaining - 1);
-                loudest = sum = 0;
-                reads = 0;
-                next += Step;
-            }
-            // The whole wave breathes with each beat, so it answers at once while it drifts slowly.
-            double beat = peak > 0 ? Math.Max(0, Math.Min(1, .4 + (20 * Math.Log10(peak) - average) / 9)) : 0;
-            pulse += (beat - pulse) * (beat > pulse ? .22 : .045);
             return true;
         }
 
-        // Loudness in decibels, within a range that slowly follows the sound. Quiet and loud
-        // parts then look different at any volume.
-        private double Shape(double peak)
+        // 0 to 1 over a fixed 36 dB, so quiet sound stays small.
+        internal static double Loudness(float peak) =>
+            peak > 0 ? Math.Max(0, Math.Min(1, 1 + 20 * Math.Log10(peak) / 36)) : 0;
+
+        private static double Hash(int n)
         {
-            // Rise within two steps and settle over about half a second.
-            double lowest = Math.Max(0, levels[1] - .15);
-            if (peak <= 0) return lowest;
-            double loudness = 20 * Math.Log10(peak);
-            if (ceiling == 0)
-            {
-                floor = loudness - 24;
-                average = loudness - 6;
-            }
-            ceiling = Math.Max(-30, Math.Max(loudness, (ceiling == 0 ? loudness : ceiling) - .14));
-            floor = loudness < floor ? loudness : floor + (loudness - floor) * .03;
-            double bottom = Math.Max(ceiling - 36, Math.Min(ceiling - 10, floor));
-            double level = .13 + .87 * Math.Pow(Math.Max(0, (loudness - bottom) / (ceiling - bottom)), 1.35);
-            // Beats and syllables stand out from the last moment. Steady sound settles near half height.
-            level *= .3 + .7 / (1 + Math.Exp(-(loudness - average) / 2.2 + .35));
-            average += (loudness - average) * .28;
-            return Math.Max(lowest, Math.Min(level, levels[1] + .6));
+            double x = Math.Sin(n * 12.9898) * 43758.5453;
+            return x - Math.Floor(x);
         }
 
-        internal double Level(int i) => levels[i];
+        internal double Height(int i) => Math.Max(Dot, Tallest * heights[i] * shares[i]);
 
-        internal Geometry[] Draw(double seconds = 0)
+        internal Geometry Draw()
         {
-            double slide = double.IsNaN(next) ? 1 : Math.Max(0, Math.Min(1, 1 - (next - seconds) / Step));
-            var smooth = new double[levels.Length];
-            for (int i = 0; i < smooth.Length; i++)
+            var geometry = new StreamGeometry();
+            using (var context = geometry.Open())
             {
-                for (int k = 0; k < Blend.Length; k++)
-                    smooth[i] += Blend[k] * levels[Math.Max(0, Math.Min(levels.Length - 1, i + k - Blend.Length / 2))];
-                // A soft limit keeps headroom, so only real peaks come near the top.
-                smooth[i] = Math.Tanh((.8 + 1.3 * pulse) * smooth[i]);
-            }
-            double At(int i) => smooth[Math.Max(0, Math.Min(smooth.Length - 1, i))];
-            return Curves(x =>
-            {
-                // A cubic B-spline has no corners, however quickly the level changes.
-                double place = Math.Max(0, Math.Min(Count, x / Width * Count + 1 - slide));
-                int i = (int)place;
-                double t = place - i, u = 1 - t;
-                return (u * u * u * At(i - 1) + (3 * t * t * t - 6 * t * t + 4) * At(i) +
-                    (3 * u * u * u - 6 * u * u + 4) * At(i + 1) + t * t * t * At(i + 2)) / 6;
-            }, seconds);
-        }
-
-        // The still picture shown before a phone connects.
-        internal static Geometry[] Resting() => Curves(x => .5 * Math.Exp(-Math.Pow((x - Width / 2) / 62, 2)), .4);
-
-        private static Geometry[] Curves(Func<double, double> level, double seconds)
-        {
-            const int points = 92;
-            var heights = new double[points + 1];
-            for (int i = 0; i <= points; i++)
-            {
-                double x = Width * i / points;
-                // Nothing at both ends, full through the middle.
-                heights[i] = Tallest * Math.Pow(Math.Sin(Math.PI * i / points), .7) * level(x);
-            }
-            var curves = new Geometry[Layers];
-            for (int layer = 0; layer < Layers; layer++)
-            {
-                var geometry = new StreamGeometry();
-                using (var context = geometry.Open())
+                for (int i = 0; i <= Count; i++)
                 {
-                    for (int i = 0; i <= points; i++)
-                    {
-                        double x = Width * i / points - Speed * Shapes[layer, 2] * seconds;
-                        double ripple = Math.Sin(2 * Math.PI * x / Shapes[layer, 0] + Shapes[layer, 3]);
-                        // A second, longer swell keeps the crests uneven.
-                        ripple *= .78 + .22 * Math.Sin(2 * Math.PI * x / 151 + 2 * layer);
-                        var point = new Point(Width * i / points, Middle - heights[i] * Shapes[layer, 1] * ripple);
-                        if (i == 0) context.BeginFigure(point, false, false);
-                        else context.LineTo(point, true, true);
-                    }
+                    double x = (i + scroll - .5) * Pitch;
+                    if (x < Dot / 2 || x > Width - Dot / 2) continue;
+                    // The round ends add the bar's width to its length.
+                    double half = Math.Max(.01, (Height(i) - Dot) / 2);
+                    context.BeginFigure(new Point(x, Area / 2 - half), false, false);
+                    context.LineTo(new Point(x, Area / 2 + half), true, false);
                 }
-                geometry.Freeze();
-                curves[layer] = geometry;
             }
-            return curves;
+            geometry.Freeze();
+            return geometry;
         }
     }
 
-    // Draws one wave on the Path layers of a panel. The first Path is a soft glow.
     internal sealed class WaveView
     {
-        private readonly Path[] paths;
-        private WaveHistory history = new WaveHistory();
-        private bool odd, moving;
+        private readonly Path path;
+        private WaveHistory history;
 
-        internal WaveView(Panel panel) { paths = panel.Children.OfType<Path>().ToArray(); }
+        internal WaveView(Path path)
+        {
+            this.path = path;
+            Clear();
+        }
 
         internal void Show(float peak, double seconds)
         {
-            if (history.Push(peak, seconds))
-            {
-                // Read every time so no beat is missed, but draw every other time.
-                moving = true;
-                if (odd = !odd) Set(history.Draw(seconds));
-            }
-            else if (moving) Clear();
+            if (history.Push(peak, seconds)) path.Data = history.Draw();
         }
 
         internal void Clear()
         {
             history = new WaveHistory();
-            moving = false;
-            Set(history.Draw());
-        }
-
-        internal void Rest() => Set(WaveHistory.Resting());
-
-        private void Set(Geometry[] curves)
-        {
-            paths[0].Data = curves[0];
-            for (int i = 0; i < curves.Length; i++) paths[i + 1].Data = curves[i];
+            path.Data = history.Draw();
         }
     }
 
@@ -228,11 +151,10 @@ namespace Sideplay
         private string sourceId;
         private int revision;
 
-        public SignalWave(Window window, Panel signal)
+        public SignalWave(Window window, Path signal)
         {
             this.window = window;
             view = new WaveView(signal);
-            view.Rest();
             timer.Tick += Tick;
             window.IsVisibleChanged += VisibilityChanged;
             window.StateChanged += StateChanged;
@@ -328,7 +250,7 @@ namespace Sideplay
         {
             meter?.Dispose();
             meter = null;
-            view.Rest();
+            view.Clear();
             bool changed = State != SignalState.Unknown;
             monitor = null;
             if (changed) SignalChanged?.Invoke();

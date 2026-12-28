@@ -63,7 +63,7 @@ namespace Sideplay
             var area = (FrameworkElement)window.FindName("CallDetails");
             var button = (Button)window.FindName("MicTest");
             var text = (TextBlock)window.FindName("MicResult");
-            var wave = (System.Windows.Shapes.Path)((Panel)window.FindName("MicWave")).Children[1];
+            var wave = (System.Windows.Shapes.Path)window.FindName("MicWave");
             void Click() => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var opened = new List<FakeMic>();
             FakeMic.Now = 0;
