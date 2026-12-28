@@ -188,7 +188,7 @@
       <Border Margin="0,14,0,0" Background="#1A202E" CornerRadius="10">
         <StackPanel>
           <Button Name="CallOptions" Padding="14,10" HorizontalContentAlignment="Stretch"
-                  AutomationProperties.Name="Call audio, beta" ToolTip="Show or hide optional hands-free call controls">
+                  AutomationProperties.Name="Call audio" ToolTip="Show or hide phone call details">
             <DockPanel>
               <TextBlock Name="CallChevron" DockPanel.Dock="Right" Style="{StaticResource Glyph}"
                          Foreground="{StaticResource Muted}" Text="&#xE70D;" FontSize="13"/>
@@ -196,23 +196,18 @@
                          AutomationProperties.LiveSetting="Polite" FontSize="12" FontWeight="Normal"/>
               <TextBlock Style="{StaticResource Glyph}" Text="&#xE717;" FontSize="15" Margin="0,0,10,0"/>
               <TextBlock Text="Call audio" Foreground="#F5F7FD"/>
-              <TextBlock Text="Beta" Foreground="{StaticResource Muted}" FontWeight="Normal" Margin="8,0,0,0"/>
             </DockPanel>
           </Button>
           <StackPanel Name="CallDetails" Visibility="Collapsed" Margin="14,0,14,13">
-            <CheckBox Name="UseCallMic" Content="Use mic when connected" Foreground="#F5F7FD"
-                      FontSize="13" Cursor="Hand" Margin="0,4,0,10"/>
-            <DockPanel Margin="0,0,0,5">
-              <Button Name="RefreshMics" DockPanel.Dock="Right" Margin="0,0,-7,0" Padding="8,4"
-                      AutomationProperties.Name="Refresh microphones" ToolTip="Refresh microphones">
-                <TextBlock Style="{StaticResource Glyph}" Text="&#xE72C;" FontSize="14"/>
-              </Button>
-              <TextBlock Style="{StaticResource Label}" VerticalAlignment="Center" Text="Microphone"/>
-            </DockPanel>
-            <ComboBox Name="CallMic" AutomationProperties.Name="Call microphone" Height="38" FontSize="13"
+            <TextBlock Name="CallHelp" Foreground="#CFD7E9" TextWrapping="Wrap" FontSize="13" LineHeight="18"/>
+            <TextBlock Style="{StaticResource Label}" Margin="0,10,0,6" Text="Windows microphone"/>
+            <ComboBox Name="CallMic" AutomationProperties.Name="Windows microphone" Height="38" FontSize="13" IsEnabled="False"
                       Template="{StaticResource DevicePicker}" DisplayMemberPath="Name" Margin="0,0,0,8"/>
-            <TextBlock Name="CallStatus" Foreground="#CFD7E9" TextWrapping="Wrap" FontSize="13"
-                       LineHeight="18" AutomationProperties.LiveSetting="Polite"/>
+            <TextBlock Name="CallError" Visibility="Collapsed" Foreground="SandyBrown" TextWrapping="Wrap" FontSize="13" LineHeight="18"
+                       Margin="0,0,0,6" AutomationProperties.LiveSetting="Polite"
+                       Text="Couldn’t change the microphone. Choose it in Windows sound settings."/>
+            <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap"
+                       Text="Changes the default mic for all Windows apps. Sideplay doesn’t use the mic itself."/>
           </StackPanel>
         </StackPanel>
       </Border>

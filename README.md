@@ -10,7 +10,7 @@ You only need **Sideplay.exe**. There’s no installer or phone app.
 
 1. Double-click **Sideplay.exe** on your PC.
 2. Select your phone. If it isn’t paired yet, click **Pair a device**, pair it in Windows, then return to Sideplay and click the refresh icon.
-3. Click **Connect** and play something on your phone. In the 1.1.2 beta, this also starts the microphone when hands-free audio is available. For playback only, turn off **Use mic when connected** under **Call audio** first.
+3. Click **Connect** and play something on your phone.
 
 Click **X** to keep listening in the background. To quit, right-click the Sideplay icon near the clock and choose **Exit Sideplay**.
 
@@ -19,17 +19,16 @@ Click **X** to keep listening in the background. To quit, right-click the Sidepl
 ## Need help?
 
 <details>
-<summary>Can I use my PC headphones and microphone for phone calls? (beta)</summary>
+<summary>Can I use my PC headphones and microphone for phone calls?</summary>
 
-In the 1.1.2 source build, **Connect** starts media and call audio together when your phone has a hands-free connection to Windows. The v1.0.15 download supports media playback only.
+Yes, for regular phone calls. Windows handles the call, not Sideplay. During a call, choose your PC in your phone’s audio list. **Phone Link** may pop up because Windows can use it for calls.
 
-**The mic stays on between calls, after you hang up and while Sideplay is in the tray.** Look for **Mic on** in the window or hover over the tray icon. Click **Disconnect** to stop both audio paths. For media only, uncheck **Call audio → Use mic when connected** or choose **Turn off call mic** in the tray. Sideplay remembers your choice.
+- **Discord on iPhone doesn’t work yet.** When you choose your PC, the audio jumps back to the iPhone, even with Sideplay closed.
+- To change your mic, expand **Call audio** in Sideplay and pick one from the list. **This changes the default mic for all your Windows apps**, and Windows remembers it. The list also follows changes you make in Windows sound settings.
+- **Call active** appears in Sideplay and its tray tooltip while Windows reports a call.
+- Use headphones to avoid echo.
 
-- Use headphones to avoid echo. Choose your PC in the call’s audio menu on your phone. Sideplay can’t answer calls or choose the audio destination inside WhatsApp or Discord.
-- To change mics, expand **Call audio** and choose **Windows default** or a specific microphone. Sideplay remembers your selection. A missing mic won’t be replaced by another one.
-- If hands-free audio is unavailable, media playback still works. Sideplay retries call audio while connected. **Reconnect if dropped** restores both paths when the mic setting is on.
-
-Normal startup leaves Sideplay disconnected. Sideplay saves no recordings.
+Sideplay never opens your microphone or records audio. The **Call audio** section is in the 1.2.0 source build. The v1.0.15 download supports media playback only.
 
 </details>
 
@@ -108,6 +107,6 @@ The x64 executable targets Windows 10 build 19041 or later with .NET Framework 4
 .\build.ps1 -Check
 ```
 
-The first command produces a standalone `bin\Sideplay.exe`. The check simulates Android and iPhone selection, switching, reconnection and tray behavior, queries the real paired playback sources and default output, and renders the panel offscreen to `obj\preview.png`. It never opens a Bluetooth playback connection. The local preview can contain your device names. Both output folders are ignored by Git.
+The first command produces a standalone `bin\Sideplay.exe`. The check simulates Android and iPhone selection, switching, reconnection, tray behavior and the call indicator. It also reads the real paired playback sources, default output, microphone list and Windows call state, sets the default microphone to the one already in use, and renders the panel offscreen to `obj\preview.png`. It never opens a Bluetooth playback connection or a microphone. The local preview can contain your device names. Both output folders are ignored by Git.
 
 </details>

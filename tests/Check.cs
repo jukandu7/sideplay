@@ -184,6 +184,19 @@ namespace Sideplay
             Console.WriteLine("Startup checkbox, quoted path, persistence and opt-out passed.");
         }
 
+        // Real Windows call, but each role keeps the microphone it already has.
+        static void CheckDefaultMic()
+        {
+            foreach (int role in DefaultMic.Roles)
+            {
+                string id = DefaultMic.Read(role);
+                if (id == null) continue;
+                DefaultMic.Write(id, role);
+                if (DefaultMic.Read(role) != id) throw new Exception("The default microphone changed.");
+            }
+            Console.WriteLine("Windows accepted the current default microphones unchanged.");
+        }
+
         static async Task Inspect()
         {
             var window = Program.LoadWindow();
@@ -191,6 +204,13 @@ namespace Sideplay
             {
                 await panel.Scan();
                 await panel.UpdateOutput();
+                // Expand call audio so the preview shows the whole panel.
+                ((Button)window.FindName("CallOptions")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var mics = (ComboBox)window.FindName("CallMic");
+                for (int i = 0; mics.ItemsSource == null && i < 200; i++) await Task.Delay(10);
+                if (mics.ItemsSource == null) throw new Exception("Windows microphones could not be listed.");
+                Console.WriteLine($"Microphones: {mics.Items.Count}, default selected: {mics.SelectedItem != null}");
+                CheckDefaultMic();
                 var phones = (ComboBox)window.FindName("Phones");
                 var version = typeof(Program).Assembly.GetName().Version;
                 string expected = $"Sideplay v{version.Major}.{version.Minor}.{version.Build}";
