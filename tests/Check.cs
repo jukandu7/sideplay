@@ -270,10 +270,10 @@ namespace Sideplay
                 if (version.Revision > 0) expected += "." + version.Revision;
                 if (window.Title != expected) throw new Exception("Window title must show the running version.");
                 Console.WriteLine("Window title: " + window.Title);
-                Console.WriteLine($"Playback sources: {phones.Items.Count}");
+                Console.WriteLine($"Playback sources: {phones.Items.OfType<PlaybackSource>().Count(p => p.Kind == "Phone")}");
                 Console.WriteLine("Selected: " + (phones.SelectedItem as PlaybackSource)?.Name);
                 // Read-only: finds the matching call device without asking for access.
-                foreach (PlaybackSource phone in phones.Items)
+                foreach (var phone in phones.Items.OfType<PlaybackSource>().Where(p => p.Kind == "Phone"))
                     Console.WriteLine("Call device matches the phone: " + (await CallPhone.Find(phone.Id) != null));
                 Console.WriteLine("Call setup: " + new CallSetup().Read() + ", embedded package: " +
                     (typeof(Program).Assembly.GetManifestResourceStream("Calls.msix")?.Length > 0));
@@ -283,6 +283,30 @@ namespace Sideplay
                     throw new Exception("Unexpected Connect button state.");
                 await Render(window, @"obj\preview.png");
             }
+        }
+
+        // The open list hangs in its own window, so its content is drawn by itself.
+        internal static async Task RenderList(Window window, string path)
+        {
+            await Render(window, @"obj\connected.png");
+            var phones = (ComboBox)window.FindName("Phones");
+            window.ShowInTaskbar = window.ShowActivated = false;
+            window.Opacity = 0;
+            window.Show();
+            phones.IsDropDownOpen = true;
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            var popup = (System.Windows.Controls.Primitives.Popup)phones.Template.FindName("PART_Popup", phones);
+            var body = (FrameworkElement)popup.Child;
+            var picture = new DrawingVisual();
+            using (var draw = picture.RenderOpen())
+                draw.DrawRectangle(new VisualBrush(body) { Stretch = Stretch.None }, null, new Rect(0, 0, body.ActualWidth, body.ActualHeight));
+            var bitmap = new RenderTargetBitmap((int)body.ActualWidth, (int)body.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(picture);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using (var file = File.Create(path)) encoder.Save(file);
+            phones.IsDropDownOpen = false;
+            window.Hide();
         }
 
         internal static async Task Render(Window window, string path)

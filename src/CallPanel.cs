@@ -66,8 +66,6 @@ namespace Sideplay
             this.remove.Click += (s, e) => remove?.Invoke();
             if (link != null) link.Changed += LinkChanged;
             mics.SelectionChanged += MicPicked;
-            // Scrolling over the closed list must not change the mic for every app.
-            mics.PreviewMouseWheel += (s, e) => { if (!mics.IsDropDownOpen) e.Handled = true; };
             ((Button)window.FindName("CallOptions")).Click += (s, e) => Toggle();
             test = new MicTest(window, details, openMic);
             Paint();

@@ -425,7 +425,7 @@ namespace Sideplay
                 var pixel = new PlaybackSource("android-b", "Pixel");
                 panel.ShowSources(new[] { iphone, pixel, galaxy });
                 Require(opened == null, "never guess between multiple phones");
-                Require(phones.Items.Count == 3 && phones.SelectedItem == galaxy, "alphabetical phone list");
+                Require(phones.Items.Count == 4 && phones.SelectedItem == galaxy, "alphabetical phone list");
                 phones.SelectedItem = pixel;
                 panel.ShowSources(new[] { iphone, new PlaybackSource(pixel.Id, "My phone"), galaxy });
                 Require(((PlaybackSource)phones.SelectedItem).Id == pixel.Id, "keep selected Android ID on refresh");

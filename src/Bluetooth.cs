@@ -67,11 +67,18 @@ namespace Sideplay
         public string Id { get; }
         public string Name { get; }
 
-        public PlaybackSource(string id, string name)
+        // Phone, Pair for the row that opens pairing, or Note for a line of text.
+        public string Kind { get; }
+
+        public PlaybackSource(string id, string name, string kind = "Phone")
         {
             Id = id;
             Name = name;
+            Kind = kind;
         }
+
+        // Screen readers use this.
+        public override string ToString() => Name;
     }
 
     internal static class Bluetooth

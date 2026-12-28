@@ -9,7 +9,7 @@ You only need **Sideplay.exe**. There’s no installer or phone app.
 ## First use
 
 1. Double-click **Sideplay.exe** on your PC.
-2. Select your phone. If it isn’t paired yet, click **Pair a device** and pair it in Windows. It then appears in Sideplay by itself.
+2. Select your phone. If it isn’t paired yet, open the phone list, click **Pair a device** and pair it in Windows. It then appears in Sideplay by itself.
 3. Click **Connect** and play something on your phone.
 
 Click **X** to keep listening in the background. To quit, right-click the Sideplay icon near the clock and choose **Exit Sideplay**.
@@ -57,11 +57,11 @@ Bluetooth can add delay, especially when you also use wireless headphones.
 <details>
 <summary>My phone is missing or I want to switch phones</summary>
 
-Close any other Bluetooth receiver app using your phone. Paired phones appear by themselves. If Sideplay shows **No phone found**, the text above it says why.
+Close any other Bluetooth receiver app using your phone. Paired phones appear by themselves. If Sideplay shows **No phone found**, the text above it says why. Opening the list looks again.
 
 Windows can show an iPhone as connected even though its audio pairing is gone. If that happens, forget this PC in the phone’s Bluetooth settings, then click **Pair a device** and pair it again.
 
-Sideplay plays audio from one phone at a time. To switch, click **Disconnect**, select another phone and click **Connect**.
+Sideplay plays audio from one phone at a time. To switch, open the phone list and pick another phone. If one is connected, Sideplay disconnects it and connects the new one.
 
 </details>
 

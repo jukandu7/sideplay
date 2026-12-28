@@ -77,6 +77,42 @@
         </Setter.Value>
       </Setter>
     </Style>
+    <!-- Phones, the connected one marked, then a row that opens pairing. -->
+    <Style x:Key="PhoneRow" TargetType="ComboBoxItem">
+      <Setter Property="Foreground" Value="#F5F7FD"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBoxItem">
+            <Border Name="Row" CornerRadius="6" Background="Transparent" Padding="12,10">
+              <DockPanel>
+                <TextBlock Name="Plus" DockPanel.Dock="Left" Style="{StaticResource Glyph}" Text="&#xE710;" FontSize="13" Margin="0,0,10,0" Visibility="Collapsed"/>
+                <TextBlock Name="Mark" DockPanel.Dock="Right" Text="Connected" FontSize="12" Foreground="{StaticResource Mint}" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="Collapsed"/>
+                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+              </DockPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="#304051"/></Trigger>
+              <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Row" Property="Background" Value="#39445D"/></Trigger>
+              <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                  <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True"/>
+                  <Condition Binding="{Binding DataContext.Connected, RelativeSource={RelativeSource AncestorType=ComboBox}}" Value="True"/>
+                </MultiDataTrigger.Conditions>
+                <Setter TargetName="Mark" Property="Visibility" Value="Visible"/>
+              </MultiDataTrigger>
+              <DataTrigger Binding="{Binding Kind}" Value="Pair">
+                <Setter TargetName="Plus" Property="Visibility" Value="Visible"/>
+                <Setter Property="Foreground" Value="{StaticResource Mint}"/>
+              </DataTrigger>
+              <DataTrigger Binding="{Binding Kind}" Value="Note">
+                <Setter Property="IsEnabled" Value="False"/>
+                <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+              </DataTrigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <ControlTemplate x:Key="DevicePicker" TargetType="ComboBox">
       <Grid>
         <ToggleButton Name="Picker" Focusable="False" ClickMode="Press" Cursor="Hand"
@@ -86,8 +122,18 @@
               <Border Name="Frame" Background="#1A202E" BorderBrush="#333C51" BorderThickness="1" CornerRadius="10" Height="{Binding Height, RelativeSource={RelativeSource AncestorType=ComboBox}}">
                 <DockPanel Margin="14,0">
                   <TextBlock Style="{StaticResource Glyph}" Foreground="{StaticResource Muted}" Text="&#xE70D;" FontSize="13" DockPanel.Dock="Right"/>
-                  <TextBlock Text="{Binding SelectedItem.Name, RelativeSource={RelativeSource AncestorType=ComboBox}, FallbackValue='Select a device', TargetNullValue='Select a device'}"
-                             TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="#F5F7FD" Margin="0,0,8,0" FontWeight="SemiBold" FontSize="{Binding FontSize, RelativeSource={RelativeSource AncestorType=ComboBox}}"/>
+                  <TextBlock TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="#F5F7FD" Margin="0,0,8,0" FontWeight="SemiBold" FontSize="{Binding FontSize, RelativeSource={RelativeSource AncestorType=ComboBox}}">
+                    <TextBlock.Style>
+                      <Style TargetType="TextBlock">
+                        <Setter Property="Text" Value="{Binding SelectedItem.Name, RelativeSource={RelativeSource AncestorType=ComboBox}}"/>
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding SelectedItem, RelativeSource={RelativeSource AncestorType=ComboBox}}" Value="{x:Null}">
+                            <Setter Property="Text" Value="{Binding DataContext.Text, RelativeSource={RelativeSource AncestorType=ComboBox}, FallbackValue='Select a device', TargetNullValue='Select a device'}"/>
+                          </DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </TextBlock.Style>
+                  </TextBlock>
                 </DockPanel>
               </Border>
               <ControlTemplate.Triggers>
@@ -154,22 +200,9 @@
         </StackPanel>
       </Border>
 
-      <DockPanel Margin="0,14,0,3">
-        <Button Name="Refresh" DockPanel.Dock="Right" Margin="0,0,-7,0" ToolTip="Scan for paired phones" AutomationProperties.Name="Refresh devices">
-          <TextBlock Style="{StaticResource Glyph}" Text="&#xE72C;" FontSize="14"/>
-        </Button>
-        <Button Name="Pair" DockPanel.Dock="Right" Content="Pair a device"/>
-        <TextBlock Style="{StaticResource Label}" VerticalAlignment="Center" Text="Phone"/>
-      </DockPanel>
-      <ComboBox Name="Phones" AutomationProperties.Name="Paired Bluetooth audio sources"
-                Template="{StaticResource DevicePicker}" Height="48" FontSize="15" DisplayMemberPath="Name"/>
-      <Button Name="NoPhones" Visibility="Collapsed" Background="#1A202E" Padding="14,0" Height="48" HorizontalContentAlignment="Stretch"
-              ToolTip="Look again" AutomationProperties.Name="No phone found. Look again">
-        <DockPanel>
-          <TextBlock DockPanel.Dock="Right" Text="&#xE72C;" Style="{StaticResource Glyph}" FontSize="14"/>
-          <TextBlock Name="NoPhonesText" VerticalAlignment="Center" FontSize="15" Foreground="#F5F7FD" Text="No phone found"/>
-        </DockPanel>
-      </Button>
+      <TextBlock Style="{StaticResource Label}" Margin="0,15,0,6" Text="Phone"/>
+      <ComboBox Name="Phones" AutomationProperties.Name="Phone" ItemContainerStyle="{StaticResource PhoneRow}"
+                Template="{StaticResource DevicePicker}" Height="48" FontSize="15"/>
       <TextBlock Style="{StaticResource Label}" Margin="0,15,0,6" Text="Windows output"/>
       <Button Name="Sound" Background="#1A202E" Padding="14,0" Height="48" HorizontalContentAlignment="Stretch" ToolTip="Open Windows sound settings">
         <DockPanel>

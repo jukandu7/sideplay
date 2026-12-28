@@ -1,4 +1,5 @@
 using System;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq;
@@ -39,6 +40,10 @@ namespace Sideplay
         private static readonly TimeSpan LongestGap = TimeSpan.FromMinutes(2);
         private readonly PhoneFinder finder;
         private bool restore, scanAgain, filling;
+        private readonly ObservableCollection<PlaybackSource> rows = new ObservableCollection<PlaybackSource>();
+        private static readonly PlaybackSource PairRow = new PlaybackSource(null, "Pair a device", "Pair");
+        internal Func<bool> ConfirmSwitch, OnCall;
+        internal Action OpenPairing;
         private NoPhone reason;
         private string lastOutcome;
         private readonly System.Drawing.Icon icon;
@@ -51,6 +56,7 @@ namespace Sideplay
 
         private T Get<T>(string name) where T : FrameworkElement => (T)window.FindName(name);
         private PlaybackSource Phone => phones.SelectedItem as PlaybackSource;
+        private bool Empty => rows.All(r => r.Kind != "Phone");
         private void Post(Action act) => window.Dispatcher.InvokeAsync(() => { if (!disposed) act(); });
 
         public PanelController(Window window, bool enableTray = true, Receiver playbackReceiver = null,
@@ -82,15 +88,20 @@ namespace Sideplay
                 if (receiver.State == Phase.Connected) memory?.Save(receiver.Source, true);
                 notice = message;
                 Paint();
-                // Something changed while the phone was connected.
-                if (scanAgain && !scanning && receiver.State != Phase.Connected) Post(() => _ = Scan());
             };
             rescan.Tick += async (s, e) => { rescan.Stop(); await Scan(); };
             action.Click += (s, e) => Toggle();
-            phones.SelectionChanged += (s, e) => { if (!filling) PickPhone(); };
-            Get<Button>("Refresh").Click += async (s, e) => await Scan();
-            Get<Button>("NoPhones").Click += async (s, e) => await Scan();
-            Get<Button>("Pair").Click += (s, e) => PairPhone();
+            phones.SelectionChanged += (s, e) => { if (!filling) PickPhone(e.RemovedItems.Count > 0 ? e.RemovedItems[0] as PlaybackSource : null); };
+            OpenPairing = () => Launch("ms-settings:bluetooth");
+            OnCall = () => calls.Active;
+            ConfirmSwitch = () => MessageBox.Show(window, "You’re on a call. Switch phones anyway?\n\nThis disconnects the current phone, so the call won’t play on this PC anymore.",
+                "Sideplay", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) == MessageBoxResult.OK;
+            rows.Add(new PlaybackSource(null, "Looking for phones…", "Note"));
+            rows.Add(PairRow);
+            phones.ItemsSource = rows;
+            phones.DropDownOpened += async (s, e) => await Scan();
+            Picker.Steady(phones);
+            Picker.Steady(Get<ComboBox>("CallMic"));
             Get<Button>("Sound").Click += (s, e) => Launch("ms-settings:sound");
             // Disconnect or Cancel always ends it.
             receiver.Reconnect = true;
@@ -101,7 +112,7 @@ namespace Sideplay
             {
                 RefreshStartup();
                 await UpdateOutput();
-                if (window.IsLoaded && (refreshAfterPairing || phones.Items.Count == 0)) await Scan();
+                if (window.IsLoaded && (refreshAfterPairing || Empty)) await Scan();
             };
             MediaDevice.DefaultAudioRenderDeviceChanged += OutputChanged;
             if (phoneFinder != null)
@@ -200,7 +211,7 @@ namespace Sideplay
         private void PairPhone()
         {
             refreshAfterPairing = true;
-            Launch("ms-settings:bluetooth");
+            OpenPairing();
         }
 
         private void Launch(string target)
@@ -239,12 +250,9 @@ namespace Sideplay
             filling = true;
             try
             {
-                // An unchanged list stays as it is, so it can be open meanwhile.
-                var shown = phones.ItemsSource as PlaybackSource[];
                 var id = receiver.Busy ? receiver.Source : Phone?.Id ?? memory?.Phone;
-                if (shown == null || !shown.Select(d => (d.Id, d.Name)).SequenceEqual(sorted.Select(d => (d.Id, d.Name))))
-                    phones.ItemsSource = sorted;
-                else sorted = shown;
+                FillRows(sorted);
+                sorted = rows.Where(r => r.Kind == "Phone").ToArray();
                 phones.SelectedItem = Match(last?.Id ?? id) ?? (receiver.Busy ? null : sorted.FirstOrDefault());
             }
             finally { filling = false; }
@@ -255,17 +263,61 @@ namespace Sideplay
             Paint();
         }
 
-        // The user's own choice always wins over the phone from the last session.
-        private void PickPhone()
+        // Only changed rows are touched, so the list can be open meanwhile.
+        private void FillRows(PlaybackSource[] sorted)
         {
-            notice = null;
-            var old = receiver.Busy ? receiver.Source : restore ? memory?.Phone : null;
-            if (Phone != null && !PhoneFinder.Same(old, Phone.Id))
+            var wanted = (sorted.Length > 0 ? sorted : new[] { new PlaybackSource(null, Why(), "Note") }).Concat(new[] { PairRow }).ToArray();
+            bool Equal(PlaybackSource a, PlaybackSource b) => a.Id == b.Id && a.Name == b.Name && a.Kind == b.Kind;
+            foreach (var old in rows.Where(r => !wanted.Any(w => Equal(r, w))).ToArray()) rows.Remove(old);
+            for (int i = 0; i < wanted.Length; i++)
+                if (i >= rows.Count || !Equal(rows[i], wanted[i])) rows.Insert(i, wanted[i]);
+            while (rows.Count > wanted.Length) rows.RemoveAt(rows.Count - 1);
+        }
+
+        private void Choose(PlaybackSource phone)
+        {
+            filling = true;
+            try { phones.SelectedItem = phone; }
+            finally { filling = false; }
+        }
+
+        // The user's own choice always wins over the phone from the last session.
+        private void PickPhone(PlaybackSource before)
+        {
+            var picked = Phone;
+            if (picked == null) { Paint(); return; }
+            if (picked.Kind != "Phone")
             {
-                restore = false;
-                if (old != null) memory?.Save(old, false);
-                if (receiver.Busy) receiver.Stop();
+                Choose(before);
+                // After the list has closed.
+                if (picked.Kind == "Pair") Post(PairPhone);
+                return;
             }
+            var old = receiver.Busy ? receiver.Source : restore ? memory?.Phone : null;
+            if (PhoneFinder.Same(old, picked.Id)) { Paint(); return; }
+            if (receiver.State == Phase.Connected && OnCall())
+            {
+                Choose(before);
+                Post(() =>
+                {
+                    if (!ConfirmSwitch() || !rows.Contains(picked)) return;
+                    Choose(picked);
+                    Switch(old, picked);
+                });
+                return;
+            }
+            Switch(old, picked);
+        }
+
+        // From a connected phone the new one opens at once. Otherwise the user clicks Connect.
+        private void Switch(string old, PlaybackSource picked)
+        {
+            bool connected = receiver.State == Phase.Connected;
+            notice = null;
+            restore = false;
+            if (old != null) memory?.Save(old, false);
+            if (receiver.Busy) receiver.Stop();
+            if (connected) receiver.Connect(picked.Id);
             Paint();
         }
 
@@ -280,7 +332,7 @@ namespace Sideplay
         internal async Task Scan()
         {
             if (disposed) return;
-            if (scanning || receiver.State == Phase.Connected) { scanAgain = true; return; }
+            if (scanning) { scanAgain = true; return; }
             refreshAfterPairing = false;
             scanning = true;
             scanAgain = false;
@@ -301,8 +353,7 @@ namespace Sideplay
                 string outcome = found.Sources.Length > 0 ? "phones listed" : "no phone: " + found.Reason;
                 if (outcome != lastOutcome) CallLog.Write(lastOutcome = outcome);
                 reason = found.Reason;
-                if (receiver.State != Phase.Connected) ShowSources(found.Sources);
-                else scanAgain = true;
+                ShowSources(found.Sources);
                 if (found.Sources.Length == 0 && (reason == NoPhone.NoBluetooth || !finder.Watching)) RescanLater();
             }
             catch (Exception ex)
@@ -319,7 +370,7 @@ namespace Sideplay
                 if (!disposed)
                 {
                     Paint();
-                    if (scanAgain && receiver.State != Phase.Connected) _ = Scan();
+                    if (scanAgain) _ = Scan();
                 }
             }
         }
@@ -336,6 +387,10 @@ namespace Sideplay
             }
             else receiver.Connect(Phone.Id);
         }
+
+        private string Why() =>
+            reason == NoPhone.Off ? "Bluetooth is off" : reason == NoPhone.NoBluetooth ? "No Bluetooth found" :
+            reason == NoPhone.Forgotten ? "Your phone is no longer paired" : reason == NoPhone.NoAudio ? "No audio from your phone yet" : "No paired phone";
 
         private string Missing() =>
             reason == NoPhone.Off ? "Bluetooth is off. Turn it on in Windows and your phone will appear here." :
@@ -357,7 +412,7 @@ namespace Sideplay
             wave.SetSource(connected ? receiver.Source : null);
             bool silent = connected && wave.State == SignalState.Silent;
             bool receiving = connected && wave.State == SignalState.Receiving;
-            bool empty = phones.Items.Count == 0, searching = scanning && idle && empty;
+            bool empty = Empty, searching = scanning && idle && empty;
             bool warning = silent || (idle && (Phone == null || notice != null) && !searching);
             var state = searching ? "Searching" : silent ? "No signal" : receiving ? "Receiving audio" :
                 connected ? "Connected" :
@@ -374,15 +429,10 @@ namespace Sideplay
                 receiving ? "Phone audio is reaching Windows. If you can’t hear it, check the output below and the volume mixer." : notice ??
                 (empty ? Missing() :
                 "Hear your phone and game through the same headphones.");
-            // The list opens at any time except while connected. Without phones it offers another look.
-            phones.IsEnabled = !connected && !empty;
-            phones.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
-            Get<Button>("NoPhones").Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
-            Get<TextBlock>("NoPhonesText").Text = searching ? "Looking for phones…" : "No phone found";
+            // The list opens at any time. This is what it shows without a selection, and the connected mark.
+            var look = new PickerLook(searching ? "Looking for phones…" : empty ? "No phone found" : "Select a phone", connected);
+            if (!look.Equals(phones.DataContext)) phones.DataContext = look;
             bool pair = idle && empty && !searching;
-            Get<Button>("Refresh").IsEnabled = !connected && !scanning;
-            Get<Button>("Refresh").Visibility = Get<Button>("Pair").Visibility =
-                connected || empty ? Visibility.Collapsed : Visibility.Visible;
             action.Content = pair ? reason == NoPhone.Off ? "Open Bluetooth settings" : "Pair a device" :
                 idle ? "Connect" : connected ? "Disconnect" : "Cancel";
             action.IsEnabled = receiver.Busy || pair || Phone != null;
