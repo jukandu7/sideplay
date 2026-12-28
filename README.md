@@ -14,7 +14,7 @@ You only need **Sideplay.exe**. There’s no installer or phone app.
 
 Click **X** to keep listening in the background. To quit, right-click the Sideplay icon near the clock and choose **Exit Sideplay**.
 
-![Sideplay v1.0.15 showing the version in the title bar and receiving phone audio through headphones](docs/sideplay.png)
+<img src="docs/sideplay.png" width="480" alt="Sideplay v1.4.9 receiving audio from an iPhone, with headphones as the Windows output and calls ready">
 
 ## Need help?
 
