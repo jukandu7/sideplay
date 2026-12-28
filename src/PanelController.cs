@@ -55,7 +55,7 @@ namespace Sideplay
             connectOnFirstScan = connectOnce;
             phones = Get<ComboBox>("Phones");
             action = Get<Button>("Action");
-            wave = new SignalWave(window, Get<System.Windows.Shapes.Path>("Signal"));
+            wave = new SignalWave(window, Get<Grid>("Signal"));
             startup = startupSetting ?? new StartupSetting();
             startWithWindows = Get<CheckBox>("StartWithWindows");
             RefreshStartup();
@@ -279,7 +279,7 @@ namespace Sideplay
             Get<TextBlock>("Status").Text = state;
             Get<System.Windows.Shapes.Ellipse>("Light").Fill = warning ? Brushes.SandyBrown :
                 connected ? Brushes.SpringGreen : idle ? (Brush)window.Resources["Mint"] : Brushes.LightSkyBlue;
-            Get<System.Windows.Shapes.Path>("Signal").Opacity = connected ? 1 : .74;
+            Get<Grid>("Signal").Opacity = connected ? 1 : .74;
             Get<TextBlock>("Hint").Text = scanning ? "Looking for paired audio sources…" :
                 silent ? $"Bluetooth is connected. If media is playing, select {Environment.MachineName} on your phone or disconnect and reconnect." :
                 connected && wave.State == SignalState.Unchanged ? "The phone’s audio level hasn’t changed. If you can’t hear playback, disconnect and reconnect." :

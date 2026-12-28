@@ -6,7 +6,6 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Shapes;
 using System.Windows.Threading;
 
 namespace Sideplay
@@ -31,14 +30,13 @@ namespace Sideplay
 
         private readonly Window window;
         private readonly FrameworkElement area;
-        private readonly Path wave;
+        private readonly WaveView wave;
         private readonly Button button;
         private readonly TextBlock text;
         private readonly Func<bool, IMicLevel> open;
         private readonly TimeSpan limit, patience;
         private readonly DispatcherTimer timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(15) };
         private readonly Stopwatch clock = new Stopwatch();
-        private WaveHistory history = new WaveHistory();
         private IMicLevel level;
         private SpeechCheck speech = new SpeechCheck();
         private bool call, callHere, disposed;
@@ -55,10 +53,10 @@ namespace Sideplay
             this.open = open ?? (test => new MicLevel(test));
             this.limit = limit ?? TimeSpan.FromSeconds(15);
             this.patience = patience ?? TimeSpan.FromSeconds(4);
-            wave = (Path)window.FindName("MicWave");
+            wave = new WaveView((Panel)window.FindName("MicWave"));
             button = (Button)window.FindName("MicTest");
             text = (TextBlock)window.FindName("MicResult");
-            wave.Data = history.Draw();
+            wave.Clear();
             text.Text = Idle;
             button.Click += Clicked;
             timer.Tick += Tick;
@@ -108,7 +106,7 @@ namespace Sideplay
         {
             Testing = test;
             speech = new SpeechCheck();
-            history = new WaveHistory();
+            wave.Clear();
             level = open(test);
             clock.Restart();
             text.Text = test ? Listening : InCall;
@@ -126,8 +124,7 @@ namespace Sideplay
             level?.Dispose();
             level = null;
             Testing = false;
-            history = new WaveHistory();
-            wave.Data = history.Draw();
+            wave.Clear();
             text.Text = message;
             button.Content = "Test mic";
         }
@@ -141,7 +138,7 @@ namespace Sideplay
             }
             var now = clock.Elapsed;
             float peak = level.Level;
-            if (history.Push(peak, now.TotalSeconds)) wave.Data = history.Draw(now.TotalSeconds);
+            wave.Show(peak, now.TotalSeconds);
             if (!Testing) return;
             speech.Add(peak, now.TotalSeconds);
             text.Text = Result(Listening);

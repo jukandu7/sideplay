@@ -81,7 +81,7 @@ If you reconnect manually, Sideplay waits up to two seconds for Windows to relea
 - **Receiving audio** means the phone’s audio is reaching Windows.
 - **No signal** appears after four seconds of silence, including when playback is paused.
 
-The wave shows your phone’s real audio level. Each new sound starts beside the phone and travels to the headphones, so beats and pauses pass across. A still line means silence. If the reading stays exactly the same for eight seconds, the wave settles. Sideplay checks for a fresh meter if the reading freezes or falls silent. Metering pauses when the window is minimized or hidden. Sideplay still checks the Bluetooth connection every five seconds.
+The wave follows your phone’s real audio level. Louder sound makes it taller. New sound starts beside the phone and flows to the headphones in about three seconds. A still, flat line means silence. If the reading stays exactly the same for eight seconds, the wave settles. Sideplay checks for a fresh meter if the reading freezes or falls silent. Metering pauses when the window is minimized or hidden. Sideplay still checks the Bluetooth connection every five seconds.
 
 Sideplay makes no recordings and stores no pairing information. Windows handles pairing and playback.
 

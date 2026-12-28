@@ -6,6 +6,11 @@
   <Window.Resources>
     <SolidColorBrush x:Key="Muted" Color="#A8B1C6"/>
     <SolidColorBrush x:Key="Mint" Color="#74E9DB"/>
+    <LinearGradientBrush x:Key="Wave" MappingMode="Absolute" StartPoint="0,0" EndPoint="228,0">
+      <GradientStop Color="#74E9DB" Offset="0"/>
+      <GradientStop Color="#6DB7F7" Offset=".5"/>
+      <GradientStop Color="#B3A2FF" Offset="1"/>
+    </LinearGradientBrush>
     <Style TargetType="Button">
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="Foreground" Value="{StaticResource Mint}"/>
@@ -132,15 +137,12 @@
               </Border>
             </StackPanel>
             <Viewbox Grid.Column="1" Margin="9,0">
-              <Path Name="Signal" Width="228" Height="64" Stretch="None" StrokeThickness="2.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round">
-                <Path.Stroke>
-                  <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                    <GradientStop Color="#74E9DB" Offset="0"/>
-                    <GradientStop Color="#6DB7F7" Offset=".5"/>
-                    <GradientStop Color="#B3A2FF" Offset="1"/>
-                  </LinearGradientBrush>
-                </Path.Stroke>
-              </Path>
+              <Grid Name="Signal" Width="228" Height="64">
+                <Path Stretch="None" Stroke="{StaticResource Wave}" StrokeThickness="8" StrokeLineJoin="Round" Opacity=".10"/>
+                <Path Stretch="None" Stroke="{StaticResource Wave}" StrokeThickness="2.4" StrokeLineJoin="Round"/>
+                <Path Stretch="None" Stroke="{StaticResource Wave}" StrokeThickness="1.8" StrokeLineJoin="Round" Opacity=".55"/>
+                <Path Stretch="None" Stroke="{StaticResource Wave}" StrokeThickness="1.6" StrokeLineJoin="Round" Opacity=".32"/>
+              </Grid>
             </Viewbox>
             <Ellipse Grid.Column="2" Height="62" Width="62" Fill="#373056" Stroke="#514974"/>
             <Path Grid.Column="2" Stroke="#C4B6FF" StrokeThickness="2.5" StrokeLineJoin="Round"
@@ -209,8 +211,12 @@
               <DockPanel>
                 <Button Name="MicTest" DockPanel.Dock="Right" MinWidth="80" VerticalAlignment="Center" Content="Test mic"/>
                 <Viewbox Height="42" HorizontalAlignment="Left">
-                  <Path Name="MicWave" Width="228" Height="64" Stretch="None" StrokeThickness="2.4" Stroke="{StaticResource Mint}"
-                        StrokeStartLineCap="Round" StrokeEndLineCap="Round" AutomationProperties.Name="Microphone level"/>
+                  <Grid Name="MicWave" Width="228" Height="64" AutomationProperties.Name="Microphone level">
+                    <Path Stretch="None" Stroke="{StaticResource Mint}" StrokeThickness="8" StrokeLineJoin="Round" Opacity=".10"/>
+                    <Path Stretch="None" Stroke="{StaticResource Mint}" StrokeThickness="2.4" StrokeLineJoin="Round"/>
+                    <Path Stretch="None" Stroke="{StaticResource Mint}" StrokeThickness="1.8" StrokeLineJoin="Round" Opacity=".55"/>
+                    <Path Stretch="None" Stroke="{StaticResource Mint}" StrokeThickness="1.6" StrokeLineJoin="Round" Opacity=".32"/>
+                  </Grid>
                 </Viewbox>
               </DockPanel>
             </Border>
