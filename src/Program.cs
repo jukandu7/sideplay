@@ -8,7 +8,7 @@ using System.Windows.Markup;
 
 [assembly: AssemblyTitle("Sideplay")]
 [assembly: AssemblyDescription("Bluetooth audio receiver")]
-[assembly: AssemblyVersion("1.0.14.0")]
+[assembly: AssemblyVersion("1.0.15.0")]
 
 namespace Sideplay
 {
@@ -19,9 +19,12 @@ namespace Sideplay
 
         internal static Window LoadWindow()
         {
-            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Main.xaml"))
+            var assembly = Assembly.GetExecutingAssembly();
+            using (var stream = assembly.GetManifestResourceStream("Main.xaml"))
             {
                 var window = (Window)XamlReader.Load(stream);
+                var version = assembly.GetName().Version;
+                window.Title += " v" + version.ToString(version.Revision == 0 ? 3 : 4);
                 window.MaxHeight = SystemParameters.WorkArea.Height;
                 window.SourceInitialized += (s, e) =>
                 {

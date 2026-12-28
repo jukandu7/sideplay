@@ -191,6 +191,11 @@ namespace Sideplay
                 await panel.Scan();
                 await panel.UpdateOutput();
                 var phones = (ComboBox)window.FindName("Phones");
+                var version = typeof(Program).Assembly.GetName().Version;
+                string expected = $"Sideplay v{version.Major}.{version.Minor}.{version.Build}";
+                if (version.Revision > 0) expected += "." + version.Revision;
+                if (window.Title != expected) throw new Exception("Window title must show the running version.");
+                Console.WriteLine("Window title: " + window.Title);
                 Console.WriteLine($"Playback sources: {phones.Items.Count}");
                 Console.WriteLine("Selected: " + (phones.SelectedItem as PlaybackSource)?.Name);
                 Console.WriteLine("Windows output: " + ((TextBlock)window.FindName("Output")).Text);
