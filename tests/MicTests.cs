@@ -26,7 +26,61 @@ namespace Sideplay
             public bool Ready => !Slow;
             public bool Failed => Broken;
             public int Error => Code;
+            public MicClip Clip { get; internal set; }
             public void Dispose() => Closed = true;
+        }
+
+        private sealed class FakePlayer : IMicPlayer
+        {
+            internal MicClip Clip;
+            internal bool Closed, Ended, Broke;
+            public float Level => .5f;
+            public double Left => 2;
+            public bool Done => Ended;
+            public bool Failed => Broke;
+            public int Error => unchecked((int)0x88890004);
+            public void Dispose() => Closed = true;
+        }
+
+        // 16-bit mono at 1000 frames a second.
+        private static readonly byte[] Shape = { 1, 0, 1, 0, 0xE8, 3, 0, 0, 0xD0, 7, 0, 0, 2, 0, 16, 0, 0, 0 };
+
+        private static MicClip Voice(int frames)
+        {
+            var clip = new MicClip();
+            clip.Begin(Shape);
+            var data = Enumerable.Range(0, frames).Select(i => (short)i).ToArray();
+            var pin = GCHandle.Alloc(data, GCHandleType.Pinned);
+            try { clip.Add(pin.AddrOfPinnedObject(), frames, false); }
+            finally { pin.Free(); }
+            clip.Mark(.3f);
+            return clip;
+        }
+
+        private static void CheckClip()
+        {
+            var clip = Voice(100);
+            clip.Add(IntPtr.Zero, 50, true);
+            clip.Mark(.1f);
+            var back = new short[200];
+            var pin = GCHandle.Alloc(back, GCHandleType.Pinned);
+            try
+            {
+                Require(clip.Rate == 1000 && clip.Frames == 150 && clip.Copy(10, pin.AddrOfPinnedObject(), 200) == 140, "keep the test");
+                Require(back[0] == 10 && back[89] == 99 && back[90] == 0, "the same sound, then silence");
+                Require(clip.LevelAt(50) == .3f && clip.LevelAt(120) == .1f && clip.LevelAt(200) == 0, "levels follow the sound");
+                clip.Add(IntPtr.Zero, 20000, true);
+                Require(clip.Frames == 15000, "never more than 15 seconds");
+                clip.Begin(Shape);
+                Require(clip.Frames == 0, "a reopened mic starts over");
+                clip = Voice(100);
+                clip.Wipe();
+                clip.Begin(Shape);
+                clip.Add(IntPtr.Zero, 10, true);
+                Require(clip.Frames == 0 && clip.Copy(0, pin.AddrOfPinnedObject(), 10) == 0 && clip.LevelAt(0) == 0, "nothing left after wiping, and nothing new");
+            }
+            finally { pin.Free(); }
+            Console.WriteLine("Simulated mic clip, limit and wiping passed.");
         }
 
         private static void Require(bool condition, string label)
@@ -150,6 +204,10 @@ namespace Sideplay
         internal static async Task Run()
         {
             CheckSpeech();
+            CheckClip();
+            const string one = "x{0.0.1.00000000}.{11111111-2222-3333-4444-555555555555}#y";
+            Require(DefaultMic.Code(one) == DefaultMic.Code(one.ToUpperInvariant()) && DefaultMic.Code(one).Length == 8 && !DefaultMic.Code(one).Contains("1111") &&
+                DefaultMic.Code(one) != DefaultMic.Code(one.Replace("5555}", "5556}")) && DefaultMic.Code("Headset") == "none", "a neutral code per mic");
             await CheckLookups();
             await CheckOpening();
             var window = Program.LoadWindow();
@@ -168,9 +226,11 @@ namespace Sideplay
             bool Shown(FrameworkElement part) => part.Visibility == Visibility.Visible;
             void Click() => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var opened = new List<FakeMic>();
+            var players = new List<FakePlayer>();
             FakeMic.Now = 0;
-            using (var test = new MicTest(window, area, real => { var mic = new FakeMic(real); opened.Add(mic); return mic; },
-                TimeSpan.FromMilliseconds(2500), TimeSpan.FromMilliseconds(250), TimeSpan.FromMilliseconds(60)))
+            using (var test = new MicTest(window, area, real => { var mic = new FakeMic(real); if (real) mic.Clip = Voice(100); opened.Add(mic); return mic; },
+                TimeSpan.FromMilliseconds(2500), TimeSpan.FromMilliseconds(250), TimeSpan.FromMilliseconds(60),
+                heard => { Require(opened.Last().Closed, "the mic closes before playback"); var player = new FakePlayer { Clip = heard }; players.Add(player); return player; }))
             {
                 window.Show();
                 area.Visibility = Visibility.Visible;
@@ -186,7 +246,7 @@ namespace Sideplay
                 window.UpdateLayout();
                 Require(button.TranslatePoint(new Point(), area).X == left && Top(button) == idle && area.ActualHeight == height, "nothing moves when a test starts");
                 await Until(() => text.Text == MicTest.Quiet, "warn about silence");
-                foreach (var message in new[] { MicTest.Opening, MicTest.Listening, MicTest.Heard, MicTest.Quiet, MicTest.Faint })
+                foreach (var message in new[] { MicTest.Opening, MicTest.Listening, MicTest.Heard, MicTest.Quiet, MicTest.Faint, MicTest.Playing })
                 {
                     var line = new TextBlock { Style = text.Style, FontFamily = window.FontFamily, Text = message };
                     line.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
@@ -199,12 +259,23 @@ namespace Sideplay
                 await Check.Render(window, @"obj\mic-test.png");
                 await Until(() => time.Text == "1 s", "count down");
                 await Until(() => !test.Testing, "stop by itself");
+                Require(opened[0].Closed && players.Count == 1 && test.Replaying && players[0].Clip.Frames == 100, "play it back once the time is up");
+                Require(text.Text == MicTest.Playing && (string)button.Content == "Stop" && Shown(time) && time.Text == "2 s", "show the playback");
+                window.UpdateLayout();
+                Require(Top(button) == idle && area.ActualHeight == height, "nothing moves during playback");
+                test.MicChanged();
+                Require(text.Text == MicTest.Playing, "a mic change leaves the playback alone");
+                await Until(() => Lit() > 100, "bars follow the playback");
+                await Check.Render(window, @"obj\mic-playback.png");
+                players[0].Ended = true;
+                await Until(() => !test.Replaying, "playback ends");
+                Require(players[0].Closed && players[0].Clip.Frames == 0, "forget the voice after playback");
                 Require(opened[0].Closed && text.Text == MicTest.Heard && Lit() == 0 && Shown(button) && !Shown(time), "keep the result and close the mic");
                 await Check.Render(window, @"obj\mic-result.png");
 
                 Click();
                 Click();
-                Require(!test.Testing && opened.Count == 2 && opened[1].Closed, "stop button");
+                Require(!test.Testing && opened.Count == 2 && opened[1].Closed && players.Count == 1 && opened[1].Clip.Frames == 0, "stop button, too early for a playback");
                 Click();
                 for (int i = 0; i < 3; i++) test.MicChanged();
                 Require(opened.Count == 3, "wait for the changes to settle");
@@ -234,6 +305,41 @@ namespace Sideplay
                 test.SetCall(false, false);
                 Require(opened[6].Closed && Shown(row) && Shown(button) && text.Text == MicTest.Idle, "clear after the call");
 
+                // Everything that ends a playback also wipes the voice.
+                async Task<FakePlayer> Record()
+                {
+                    int before = players.Count;
+                    Click();
+                    await Until(() => text.Text == MicTest.Heard, "hear speech");
+                    Click();
+                    Require(players.Count == before + 1 && test.Replaying && !test.Testing, "stop plays it back");
+                    return players.Last();
+                }
+                void Gone(FakePlayer player, string label) => Require(!test.Replaying && player.Closed && player.Clip.Frames == 0 && Lit() == 0, label);
+                var playing = await Record();
+                Click();
+                Gone(playing, "stop ends the playback");
+                Require(text.Text == MicTest.Heard && !Shown(time) && (string)button.Content == "Test mic", "then show the result");
+                playing = await Record();
+                window.Hide();
+                Gone(playing, "hiding ends the playback");
+                window.Show();
+                playing = await Record();
+                test.SetCall(true, false);
+                Gone(playing, "a call ends the playback");
+                test.SetCall(false, false);
+                playing = await Record();
+                playing.Broke = true;
+                await Until(() => text.Text.Contains("0x88890004"), "say that playback failed");
+                Gone(playing, "a failed playback is forgotten");
+                FakeMic.Now = 0;
+                int plays = players.Count;
+                Click();
+                await Task.Delay(1300);
+                Click();
+                Require(players.Count == plays && text.Text == MicTest.Quiet && opened.Last().Clip.Frames == 0, "silence is not played back");
+                FakeMic.Now = .4f;
+
                 // The test time starts only once the mic is open.
                 FakeMic.Slow = true;
                 Click();
@@ -255,7 +361,7 @@ namespace Sideplay
             }
             Require(opened.All(m => m.Closed), "exit closes the mic");
             window.Close();
-            Console.WriteLine("Simulated mic test, silence, auto stop, calls, blocked mic and hiding passed.");
+            Console.WriteLine("Simulated mic test, playback, silence, auto stop, calls, blocked mic and hiding passed.");
         }
     }
 }

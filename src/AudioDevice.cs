@@ -11,9 +11,13 @@ namespace Sideplay
         internal const int NotFound = unchecked((int)0x80070490);
 
         // The default microphone for a role, or null if there is none.
-        internal static string DefaultMic(int role)
+        internal static string DefaultMic(int role) => Default(1, role);
+
+        internal static string DefaultOutput() => Default(0, 0);
+
+        private static string Default(int flow, int role)
         {
-            int result = Devices().GetDefault(1, role, out var device);
+            int result = Devices().GetDefault(flow, role, out var device);
             if (result == NotFound) return null;
             Marshal.ThrowExceptionForHR(result);
             try
@@ -58,5 +62,23 @@ namespace Sideplay
             void OpenPropertyStore();
             void GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
         }
+    }
+
+    // Unused slots preserve the native vtable order.
+    [ComImport, Guid("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IAudioClient
+    {
+        void Initialize(int mode, uint flags, long duration, long period, IntPtr format, IntPtr session);
+        void BufferSize(out uint frames);
+        void Latency();
+        void Padding(out uint frames);
+        void IsFormatSupported();
+        void MixFormat(out IntPtr format);
+        void Period();
+        void Start();
+        void Stop();
+        void Reset();
+        void SetEventHandle();
+        void GetService(ref Guid id, [MarshalAs(UnmanagedType.IUnknown)] out object service);
     }
 }

@@ -34,10 +34,10 @@ Yes, on Windows 11. Regular calls, FaceTime calls and TikTok calls from an iPhon
 - **Discord voice channels on iPhone don’t work.** The iPhone ends the call within a second and keeps the audio. Join the channel in Discord on your PC instead. Your phone’s music still plays through Sideplay.
 - To change your mic, expand **Call audio** in Sideplay and pick one from the list. **This changes the default mic for all your Windows apps**, and Windows remembers it. The list also follows changes you make in Windows sound settings.
 - **Call audio** shows whether a call is on this PC or on the phone. The tray tooltip shows **Call active**. During a call on this PC, the main sound wave also follows the other person’s voice.
-- To check your mic, click **Test mic** under **Call audio** and speak. The bars light up when your mic hears you, and Sideplay tells you whether it hears you. The test counts down from 15 seconds and ends sooner if you click **Stop**, hide the window or get a call. During a call on this PC, the bars show your mic level by themselves.
+- To check your mic, click **Test mic** under **Call audio** and speak. The bars light up when your mic hears you, and Sideplay tells you whether it hears you. Click **Stop** when you’re done, or wait 15 seconds, and Sideplay plays your voice back once. Hiding the window or getting a call ends the test without playback. During a call on this PC, the bars show your mic level by themselves.
 - Use headphones to avoid echo.
 
-Windows carries the call and uses its default mic. Sideplay opens your mic only while you run **Test mic**. It measures loudness and never records, saves or plays the sound.
+Windows carries the call and uses its default mic. Sideplay opens your mic only while you run **Test mic**. The test keeps up to 15 seconds in memory, plays them back once and then deletes them. Nothing is saved to disk or sent anywhere. During a call, Sideplay only reads the mic’s loudness.
 
 </details>
 

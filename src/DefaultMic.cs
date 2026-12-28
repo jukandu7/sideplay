@@ -64,6 +64,26 @@ namespace Sideplay
             return match.Value;
         }
 
+        // Tells mics apart in the step log without naming them.
+        internal static string Code(string id)
+        {
+            var match = Regex.Match(id ?? "", @"\{0\.0\.1\.[0-9]{8}\}\.\{[0-9a-f-]{36}\}", RegexOptions.IgnoreCase);
+            if (!match.Success) return "none";
+            using (var hash = System.Security.Cryptography.SHA256.Create())
+                return "mic-" + BitConverter.ToString(hash.ComputeHash(System.Text.Encoding.ASCII.GetBytes(match.Value.ToLowerInvariant())), 0, 2).Replace("-", "");
+        }
+
+        // The mic behind each Windows role, for the step log.
+        internal static string Summary()
+        {
+            var codes = Roles.Select(role =>
+            {
+                try { return Code(Read(role)); }
+                catch (Exception) { return "unreadable"; }
+            }).ToArray();
+            return codes.Distinct().Count() == 1 ? codes[0] : string.Join(" / ", codes);
+        }
+
         internal static void Set(string deviceId) => Change(EndpointId(deviceId), Read, Write);
 
         // Change every role, or put back the ones already changed.

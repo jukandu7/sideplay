@@ -18,10 +18,13 @@ namespace Sideplay
         bool Ready { get; }
         bool Failed { get; }
         int Error { get; }
+        // What a test heard. Null during a call.
+        MicClip Clip { get; }
     }
 
     // Shows the microphone level during a test, or while Windows uses the mic for a call.
-    // Only the test opens the mic, for a few seconds. Nothing is recorded.
+    // Only the test opens the mic, for a few seconds. Then it plays the voice back once and
+    // forgets it. A call is never kept.
     internal sealed class MicTest : IDisposable
     {
         internal const string Idle = "";
@@ -30,6 +33,7 @@ namespace Sideplay
         internal const string Heard = "Your mic is working.";
         internal const string Quiet = "No sound. Unmute it or pick another mic.";
         internal const string Faint = "Very faint. Speak closer or try another mic.";
+        internal const string Playing = "Playing it back…";
         internal const string InCall = "What your mic picks up on this call.";
 
         private readonly Window window;
@@ -43,7 +47,11 @@ namespace Sideplay
         private readonly TimeSpan limit, patience;
         private readonly DispatcherTimer timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(15) };
         private readonly Stopwatch clock = new Stopwatch();
+        private readonly Func<MicClip, IMicPlayer> play;
         private IMicLevel level;
+        private IMicPlayer player;
+        private MicClip clip;
+        private string outcome;
         private SpeechCheck speech = new SpeechCheck();
         // Changing the mic raises several Windows events in a row.
         private readonly DispatcherTimer settle;
@@ -51,15 +59,18 @@ namespace Sideplay
 
         // True only while Sideplay itself holds the microphone open.
         internal bool Testing { get; private set; }
+        internal bool Replaying => player != null;
         internal bool Watching => level != null;
 
         internal MicTest(Window window, FrameworkElement area, Func<bool, IMicLevel> open = null,
-                         TimeSpan? limit = null, TimeSpan? patience = null, TimeSpan? settle = null)
+                         TimeSpan? limit = null, TimeSpan? patience = null, TimeSpan? settle = null,
+                         Func<MicClip, IMicPlayer> play = null)
         {
+            this.play = play ?? (heard => new MicPlayer(heard));
             this.window = window;
             this.area = area;
             this.open = open ?? (test => new MicLevel(test));
-            this.limit = limit ?? TimeSpan.FromSeconds(15);
+            this.limit = limit ?? TimeSpan.FromSeconds(MicClip.Longest);
             this.patience = patience ?? TimeSpan.FromSeconds(4);
             bars = new MicBars((Canvas)window.FindName("MicLevel"));
             button = (Button)window.FindName("MicTest");
@@ -83,6 +94,7 @@ namespace Sideplay
         private void Clicked(object sender, RoutedEventArgs e)
         {
             if (Testing) Finish();
+            else if (Replaying) Stop(outcome);
             else if (!call) Start(true);
         }
 
@@ -99,7 +111,7 @@ namespace Sideplay
         internal void Update()
         {
             if (disposed) return;
-            if (Testing && (call || !Visible)) Stop(Idle);
+            if ((Testing || Replaying) && (call || !Visible)) Stop(Idle);
             if (callHere && Visible) { if (level == null) Start(false); }
             else if (!Testing && level != null) Stop(Idle);
             Show();
@@ -119,19 +131,21 @@ namespace Sideplay
         {
             row.Visibility = call && level == null ? Visibility.Collapsed : Visibility.Visible;
             button.Visibility = call ? Visibility.Collapsed : Visibility.Visible;
-            time.Visibility = Testing ? Visibility.Visible : Visibility.Collapsed;
-            button.Content = Testing ? "Stop" : "Test mic";
-            AutomationProperties.SetName(button, Testing ? "Stop mic test" : "Test mic");
-            button.Background = Testing ? (Brush)window.Resources["Mint"] : quiet;
-            button.Foreground = Testing ? new SolidColorBrush(Color.FromRgb(12, 38, 44)) : (Brush)window.Resources["Mint"];
+            bool busy = Testing || Replaying;
+            time.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+            button.Content = busy ? "Stop" : "Test mic";
+            AutomationProperties.SetName(button, Testing ? "Stop mic test" : Replaying ? "Stop playback" : "Test mic");
+            button.Background = busy ? (Brush)window.Resources["Mint"] : quiet;
+            button.Foreground = busy ? new SolidColorBrush(Color.FromRgb(12, 38, 44)) : (Brush)window.Resources["Mint"];
         }
 
-        private void Count(TimeSpan passed) => time.Text = Math.Max(0, Math.Ceiling((limit - passed).TotalSeconds)) + " s";
+        private void Count(double left) => time.Text = Math.Max(0, Math.Ceiling(left)) + " s";
 
         // Follow a new default microphone. A burst of changes opens it once.
         internal void MicChanged()
         {
             if (disposed) return;
+            if (Replaying) return;
             if (level == null) { Say(Idle); return; }
             settle.Stop();
             settle.Start();
@@ -141,7 +155,7 @@ namespace Sideplay
         {
             settle.Stop();
             if (level == null) return;
-            level.Dispose();
+            Close();
             Open();
         }
 
@@ -172,11 +186,41 @@ namespace Sideplay
             ready = false;
             clock.Reset();
             Say(Testing ? Opening : InCall);
-            Count(TimeSpan.Zero);
+            Count(limit.TotalSeconds);
             level = open(Testing);
+            clip = level.Clip;
         }
 
-        private void Finish() => Stop(Result(Idle));
+        // Closes the mic and plays back what it heard. Silence is not worth playing.
+        private void Finish()
+        {
+            if (speech.Silent || clip == null || clip.Frames == 0)
+            {
+                Stop(ready && clock.Elapsed.TotalSeconds >= 1 ? Quiet : Result(Idle));
+                return;
+            }
+            outcome = Result(Idle);
+            settle.Stop();
+            level.Dispose();
+            level = null;
+            Testing = false;
+            bars.Clear();
+            player = play(clip);
+            clock.Restart();
+            Count(player.Left);
+            Say(Playing);
+            Show();
+        }
+
+        private void Close()
+        {
+            level?.Dispose();
+            level = null;
+            player?.Dispose();
+            player = null;
+            clip?.Wipe();
+            clip = null;
+        }
 
         private string Result(string early) => speech.Heard ? Heard : clock.Elapsed < patience ? early : speech.Silent ? Quiet : Faint;
 
@@ -184,16 +228,24 @@ namespace Sideplay
         {
             timer.Stop();
             settle.Stop();
-            level?.Dispose();
-            level = null;
+            Close();
             Testing = false;
             bars.Clear();
             Say(message, wide);
             Show();
         }
 
+        private void Replay()
+        {
+            if (player.Failed) { Stop($"Windows couldn’t play it back. (0x{player.Error:X8})", true); return; }
+            if (player.Done) { Stop(outcome); return; }
+            bars.Show(player.Level, clock.Elapsed.TotalSeconds);
+            Count(player.Left);
+        }
+
         private void Tick(object sender, EventArgs e)
         {
+            if (Replaying) { Replay(); return; }
             if (level.Failed)
             {
                 Stop(Testing ? Explain(level.Error) : Idle, Testing);
@@ -212,7 +264,7 @@ namespace Sideplay
             if (!Testing) return;
             speech.Add(peak, now.TotalSeconds);
             Say(Result(Listening));
-            Count(now);
+            Count((limit - now).TotalSeconds);
             if (now >= limit) Finish();
         }
 
@@ -266,7 +318,8 @@ namespace Sideplay
     // seconds if Windows refuses. Only one is open at a time.
     internal sealed class MicLevel : IMicLevel
     {
-        private static readonly SemaphoreSlim Turn = new SemaphoreSlim(1);
+        // Playback takes a turn too, so it starts only after the mic has closed.
+        internal static readonly SemaphoreSlim Turn = new SemaphoreSlim(1);
         private readonly CancellationTokenSource stop = new CancellationTokenSource();
         private readonly Func<IMicSource> open;
         private readonly TimeSpan patience, gap;
@@ -278,7 +331,11 @@ namespace Sideplay
         public bool Failed => failed;
         public int Error => error;
 
-        internal MicLevel(bool test) : this(() => new MicSource(test)) { }
+        public MicClip Clip { get; }
+
+        internal MicLevel(bool test) : this(test ? new MicClip() : null) { }
+
+        private MicLevel(MicClip clip) : this(() => new MicSource(clip)) { Clip = clip; }
 
         internal MicLevel(Func<IMicSource> open, TimeSpan? patience = null, TimeSpan? gap = null)
         {
@@ -331,20 +388,22 @@ namespace Sideplay
         public void Dispose() => stop.Cancel();
     }
 
-    // Windows only measures a mic that is in use. A test keeps it in use by opening a
-    // stream and throwing every packet away unread. All COM objects stay on one thread.
+    // Windows only measures a mic that is in use. A test opens it and keeps what it hears in
+    // the clip. Without a clip only the level is read. All COM objects stay on one thread.
     internal sealed class MicSource : IMicSource
     {
         private readonly Stream stream;
         private readonly PhoneMeter meter;
+        private readonly MicClip clip;
 
-        internal MicSource(bool test)
+        internal MicSource(MicClip clip)
         {
+            this.clip = clip;
             // The mic Windows used for calls in a live test.
             string id = DefaultMic.Read(0) ?? throw new COMException("No microphone", AudioDevice.NotFound);
             try
             {
-                if (test) stream = new Stream(id);
+                if (clip != null) stream = new Stream(id, clip);
                 meter = new PhoneMeter(id);
             }
             catch { Dispose(); throw; }
@@ -352,8 +411,10 @@ namespace Sideplay
 
         public float Read()
         {
-            stream?.Discard();
-            return meter.Read();
+            stream?.Collect();
+            float level = meter.Read();
+            clip?.Mark(level);
+            return level;
         }
 
         public void Dispose()
@@ -364,32 +425,41 @@ namespace Sideplay
 
         private sealed class Stream : IDisposable
         {
-            private IClient client;
+            private IAudioClient client;
             private ICapture capture;
+            private readonly MicClip clip;
 
-            internal Stream(string id)
+            internal Stream(string id, MicClip clip)
             {
+                this.clip = clip;
                 IntPtr format = IntPtr.Zero;
                 try
                 {
-                    client = AudioDevice.Activate<IClient>(id);
+                    client = AudioDevice.Activate<IAudioClient>(id);
                     client.MixFormat(out format);
+                    // The size of the extra part is stored after the 16 bytes every format has.
+                    var shape = new byte[18 + Marshal.ReadInt16(format, 16)];
+                    Marshal.Copy(format, shape, 0, shape.Length);
+                    clip.Begin(shape);
                     client.Initialize(0, 0, TimeSpan.FromMilliseconds(200).Ticks, 0, format, IntPtr.Zero);
                     var iid = typeof(ICapture).GUID;
-                    client.GetService(ref iid, out capture);
+                    client.GetService(ref iid, out object service);
+                    capture = (ICapture)service;
                     client.Start();
                 }
                 catch { Dispose(); throw; }
                 finally { if (format != IntPtr.Zero) Marshal.FreeCoTaskMem(format); }
             }
 
-            internal void Discard()
+            internal void Collect()
             {
                 while (true)
                 {
                     capture.Next(out uint waiting);
                     if (waiting == 0) return;
-                    capture.GetBuffer(out _, out uint frames, out _, IntPtr.Zero, IntPtr.Zero);
+                    capture.GetBuffer(out var data, out uint frames, out uint flags, IntPtr.Zero, IntPtr.Zero);
+                    // 2 marks silence.
+                    clip.Add(data, (int)frames, (flags & 2) != 0);
                     capture.ReleaseBuffer(frames);
                     if (frames == 0) return;
                 }
@@ -407,24 +477,6 @@ namespace Sideplay
                 capture = null;
                 client = null;
             }
-        }
-
-        // Unused slots preserve the native vtable order.
-        [ComImport, Guid("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IClient
-        {
-            void Initialize(int mode, uint flags, long duration, long period, IntPtr format, IntPtr session);
-            void BufferSize();
-            void Latency();
-            void Padding();
-            void IsFormatSupported();
-            void MixFormat(out IntPtr format);
-            void Period();
-            void Start();
-            void Stop();
-            void Reset();
-            void SetEventHandle();
-            void GetService(ref Guid id, [MarshalAs(UnmanagedType.Interface)] out ICapture service);
         }
 
         [ComImport, Guid("C8ADBD64-E71E-48A0-A4DE-185C395CD317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

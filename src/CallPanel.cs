@@ -12,7 +12,8 @@ using Windows.Media.Devices;
 namespace Sideplay
 {
     // Windows carries phone calls. This panel shows their state and the one-time setup.
-    // It never opens the phone's hands-free devices, which can block a call. Only the mic test opens the mic.
+    // It never opens the phone's hands-free devices, which can block a call. Only the mic test opens the mic,
+    // and never during a call.
     internal sealed class CallPanel : IDisposable
     {
         private readonly Window window;
@@ -33,7 +34,8 @@ namespace Sideplay
         private bool checking, loading, changing, installing, disposed;
         private int micRequest;
         private bool Expanded => details.Visibility == Visibility.Visible;
-        private bool windowsCall;
+        private bool windowsCall, wasHere;
+        private string notedMic;
         internal SetupState Setup { get; private set; }
         internal bool Active => windowsCall || link?.State == CallState.Here || link?.State == CallState.OnPhone;
         internal bool Watching => timer.IsEnabled;
@@ -74,8 +76,21 @@ namespace Sideplay
             timer = new DispatcherTimer { Interval = interval ?? TimeSpan.FromSeconds(2) };
             timer.Tick += async (s, e) => await Check();
             timer.Start();
+            NoteMic("default mic at start");
             _ = RefreshMics();
         }
+
+        // Writes the default mic to the step log, off the UI thread and only when it is news.
+        private void NoteMic(string when, bool always = false) => Task.Run(() =>
+        {
+            string now = DefaultMic.Summary();
+            lock (setup)
+            {
+                if (!always && now == notedMic) return;
+                notedMic = now;
+                CallLog.Write(when + ": " + now);
+            }
+        });
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static bool WindowsCallActive() => PhoneCallManager.IsCallActive;
@@ -116,6 +131,9 @@ namespace Sideplay
         private void LinkChanged()
         {
             if (disposed) return;
+            bool here = link.State == CallState.Here;
+            if (here && !wasHere) NoteMic("default mic as the call came here", true);
+            wasHere = here;
             Paint();
             changed();
         }
@@ -166,6 +184,7 @@ namespace Sideplay
             window.Dispatcher.InvokeAsync(() =>
             {
                 if (disposed) return;
+                NoteMic("default mic changed" + (Active ? " during a call" : ""));
                 test.MicChanged();
                 _ = RefreshMics();
             });
@@ -198,6 +217,7 @@ namespace Sideplay
             bool failed = false;
             try { await Task.Run(() => setMic(mic.Id)); }
             catch (Exception) { failed = true; }
+            CallLog.Write("mic picked in Sideplay: " + DefaultMic.Code(mic.Id) + (failed ? ", failed" : ""));
             changing = false;
             if (disposed) return;
             error.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
