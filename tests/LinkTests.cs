@@ -72,6 +72,8 @@ namespace Sideplay
             CheckSetup();
             CheckMover();
             await CheckWave();
+            await CheckAfterCall();
+            await CheckPanelAfterCall();
             await CheckCalls();
             await CheckFailures();
             await CheckPanel();
@@ -370,6 +372,101 @@ namespace Sideplay
             public bool Open { get; private set; }
             public Task<string> Start() { Open = true; return Task.FromResult<string>(null); }
             public void Dispose() => Open = false;
+        }
+
+        private static async Task CheckAfterCall()
+        {
+            var state = CallState.Ready;
+            bool any = false, moving = false, hold = false, refuse = false;
+            int opens = 0, attached = 0;
+            var gap = new TaskCompletionSource<bool>();
+            var ui = Dispatcher.CurrentDispatcher;
+            var receiver = new Receiver(a => ui.InvokeAsync(a), id => { opens++; if (refuse) throw new InvalidOperationException("Simulated"); return new Music(); },
+                (time, token) => time.TotalSeconds >= 3 ? new TaskCompletionSource<bool>().Task : hold ? gap.Task : Task.CompletedTask) { Reconnect = true };
+            var after = new AfterCall(receiver, () => state, () => any, () => attached++,
+                id => Task.FromResult<ILevel>(new MovingLevel(() => moving)), TimeSpan.FromMilliseconds(200));
+            void To(CallState next, bool calls) { any = calls; state = next; after.Check(); }
+            async Task Reopened(int count, string label) { await Until(() => opens == count && receiver.State == Phase.Connected, label); await Task.Delay(400); Require(opens == count, label + ", once"); }
+            receiver.Connect("a");
+            await Until(() => receiver.State == Phase.Connected, "music");
+
+            To(CallState.OnPhone, true); To(CallState.Ready, false);
+            await Reopened(1, "nothing after a call on the phone");
+            To(CallState.Here, true); await Task.Delay(300);
+            Require(opens == 1, "nothing during a call");
+            To(CallState.Ready, true); await Task.Delay(400);
+            Require(opens == 1, "nothing while a call is held or ringing");
+            any = false;
+            await Reopened(2, "reopen after the call");
+            Require(attached == 1, "a new meter after reopening");
+
+            To(CallState.Here, true); To(CallState.Ready, false); await Task.Delay(100); To(CallState.Here, true); await Task.Delay(400);
+            Require(opens == 2, "a call Windows lost sight of goes on");
+            moving = true; To(CallState.Ready, false);
+            await Reopened(2, "music that plays by itself is left alone");
+            moving = false;
+
+            hold = true;
+            To(CallState.Here, true); To(CallState.Ready, false);
+            await Until(() => receiver.Refreshing, "reopening");
+            Require(receiver.Linked && receiver.Busy, "still counts as connected");
+            To(CallState.Here, true); hold = false; gap.SetResult(true);
+            await Reopened(3, "a new call does not lose the connection");
+            To(CallState.Ready, false);
+            await Reopened(4, "and is followed too");
+
+            hold = true; gap = new TaskCompletionSource<bool>();
+            To(CallState.Here, true); To(CallState.Ready, false);
+            await Until(() => receiver.Refreshing, "reopening again");
+            receiver.Stop(); state = CallState.Off; hold = false; gap.SetResult(true); await Task.Delay(300);
+            Require(!receiver.Busy && !receiver.Linked && opens == 4, "Disconnect wins");
+
+            state = CallState.Ready; receiver.Connect("a");
+            await Until(() => receiver.State == Phase.Connected, "music again");
+            refuse = true;
+            To(CallState.Here, true); To(CallState.Ready, false);
+            await Until(() => receiver.State == Phase.Waiting, "the usual retry after a failure");
+            Require(!receiver.Refreshing && !receiver.Linked, "a failure is shown");
+            receiver.Stop(); after.Dispose();
+            Console.WriteLine("Simulated music after calls, held calls, new calls, Disconnect and failures passed.");
+        }
+
+        private sealed class MovingLevel : ILevel
+        {
+            private readonly Func<bool> moving;
+            private int reads;
+            internal MovingLevel(Func<bool> moving) { this.moving = moving; }
+            // A stuck level stays the same.
+            public float Read() => moving() ? .1f + .01f * (++reads % 50) : .5f;
+            public void Dispose() { }
+        }
+
+        private static async Task CheckPanelAfterCall()
+        {
+            var window = Program.LoadWindow();
+            var ui = Dispatcher.CurrentDispatcher;
+            var phone = new FakePhone();
+            int opens = 0;
+            var receiver = new Receiver(a => ui.InvokeAsync(a), id => { opens++; return new Music(); }, (time, token) => Task.Delay(200, token));
+            var seen = new System.Collections.Generic.HashSet<string>();
+            using (var panel = new PanelController(window, false, receiver, callSetup: new FakeSetup(), openCalls: id => Task.FromResult<ICallPhone>(phone)))
+            {
+                string Text(string name) => ((TextBlock)window.FindName(name)).Text;
+                panel.ShowSources(new[] { new PlaybackSource("a", "Phone") });
+                receiver.Connect("a");
+                await Until(() => Text("CallSummary") == "Ready for calls", "calls ready");
+                receiver.Updated += m => seen.Add(Text("Status") + ((Button)window.FindName("Action")).Content);
+                phone.Now = Call("1", here: true);
+                await Until(() => Text("CallSummary") == "Call on this PC", "call here");
+                phone.Now = new CallInfo[0];
+                await Until(() => receiver.Refreshing, "reopening after the call");
+                await Until(() => opens == 2 && receiver.State == Phase.Connected, "reopened after the call");
+                Require(seen.Count > 0 && seen.All(s => s == "ConnectedDisconnect"), "the panel never looks disconnected");
+                Require(phone.Registers == 1 && phone.Registered && Text("CallSummary") == "Ready for calls", "calls stay connected");
+                receiver.Stop();
+                panel.Exit();
+            }
+            Console.WriteLine("Simulated panel and call connection while music reopens passed.");
         }
 
         private static async Task CheckMedia()

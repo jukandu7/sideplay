@@ -59,6 +59,9 @@ namespace Sideplay
         internal event Action Changed;
         internal CallState State { get; private set; }
         internal string Problem { get; private set; }
+        // Includes ringing and held calls, which leave the state at Ready.
+        internal bool AnyCall => anyCall;
+        private volatile bool anyCall;
 
         internal CallLink(Action<Action> post, Func<string, Task<ICallPhone>> open, Func<Task> sweep = null,
                           TimeSpan? limit = null, TimeSpan? interval = null, TimeSpan? retry = null, TimeSpan? pace = null)
@@ -181,6 +184,7 @@ namespace Sideplay
                     continue;
                 }
                 token.ThrowIfCancellationRequested();
+                anyCall = calls.Length > 0;
                 foreach (var call in mover.Due(calls, clock.Elapsed)) Move(phone, call);
                 Report(current, calls.Any(c => c.Here) ? CallState.Here :
                     calls.Any(c => c.Live) ? CallState.OnPhone : CallState.Ready);

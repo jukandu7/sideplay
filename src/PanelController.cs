@@ -23,6 +23,7 @@ namespace Sideplay
         private readonly SignalWave wave;
         private readonly CallPanel calls;
         private readonly CallLink link;
+        private readonly AfterCall afterCall;
         internal AfterExit Next { get; private set; }
         internal bool WasConnected { get; private set; }
         private readonly StartupSetting startup;
@@ -81,6 +82,11 @@ namespace Sideplay
             if (openCalls != null) link = new CallLink(Post, openCalls);
             else if (CallSetup.HasIdentity()) link = new CallLink(Post, CallPhone.Open, CallPhone.Sweep);
             calls = new CallPanel(window, Paint, setup: callSetup, link: link, reopen: () => Leave(AfterExit.Reopen), remove: RemoveCalls, trouble: callProblem);
+            if (link != null)
+            {
+                afterCall = new AfterCall(receiver, () => link.State, () => link.AnyCall, wave.Reattach);
+                link.Changed += afterCall.Check;
+            }
             wave.SignalChanged += Paint;
             linkCheck.Tick += (s, e) => receiver.VerifyLink();
             receiver.Updated += message =>
@@ -295,7 +301,7 @@ namespace Sideplay
             }
             var old = receiver.Busy ? receiver.Source : restore ? memory?.Phone : null;
             if (PhoneFinder.Same(old, picked.Id)) { Paint(); return; }
-            if (receiver.State == Phase.Connected && OnCall())
+            if (receiver.Linked && OnCall())
             {
                 Choose(before);
                 Post(() =>
@@ -312,7 +318,7 @@ namespace Sideplay
         // From a connected phone the new one opens at once. Otherwise the user clicks Connect.
         private void Switch(string old, PlaybackSource picked)
         {
-            bool connected = receiver.State == Phase.Connected;
+            bool connected = receiver.Linked;
             notice = null;
             restore = false;
             if (old != null) memory?.Save(old, false);
@@ -406,14 +412,14 @@ namespace Sideplay
         {
             if (disposed) return;
             bool idle = !receiver.Busy;
-            bool connected = receiver.State == Phase.Connected;
+            bool connected = receiver.Linked;
             linkCheck.IsEnabled = connected;
             link?.Follow(connected ? receiver.Source : null);
             wave.SetSource(connected ? receiver.Source : null);
             // Nobody talking on a call is no fault.
             bool call = connected && link?.State == CallState.Here;
             wave.SetCall(call ? receiver.Source : null);
-            bool silent = connected && !call && wave.State == SignalState.Silent;
+            bool silent = connected && !call && !receiver.Refreshing && wave.State == SignalState.Silent;
             bool receiving = connected && wave.State == SignalState.Receiving;
             bool empty = Empty, searching = scanning && idle && empty;
             bool warning = silent || (idle && (Phone == null || notice != null) && !searching);
@@ -428,7 +434,7 @@ namespace Sideplay
             Get<System.Windows.Shapes.Path>("Signal").Opacity = connected ? 1 : .74;
             Get<TextBlock>("Hint").Text = searching ? "Looking for paired audio sources…" :
                 silent ? $"Bluetooth is connected. If media is playing, select {Environment.MachineName} on your phone or disconnect and reconnect." :
-                connected && !call && wave.State == SignalState.Unchanged ? "The phone’s audio level hasn’t changed. If you can’t hear playback, disconnect and reconnect." :
+                connected && !call && !receiver.Refreshing && wave.State == SignalState.Unchanged ? "The phone’s audio level hasn’t changed. If you can’t hear playback, disconnect and reconnect." :
                 receiving ? "Phone audio is reaching Windows. If you can’t hear it, check the output below and the volume mixer." : notice ??
                 (empty ? Missing() :
                 "Hear your phone and game through the same headphones.");
@@ -455,6 +461,7 @@ namespace Sideplay
             disposed = true;
             window.Closing -= OnClosing;
             application.SessionEnding -= OnSessionEnding;
+            afterCall?.Dispose();
             calls.Dispose();
             link?.Dispose();
             linkCheck.Stop();
