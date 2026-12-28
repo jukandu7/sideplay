@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -19,7 +21,11 @@ namespace Sideplay
             internal FakeMic(bool test) { Test = test; }
             // Rises and falls like speech.
             public float Level => Environment.TickCount % 600 < 250 ? Now * .02f : Now;
+            internal static bool Slow;
+            internal static int Code;
+            public bool Ready => !Slow;
             public bool Failed => Broken;
+            public int Error => Code;
             public void Dispose() => Closed = true;
         }
 
@@ -53,9 +59,99 @@ namespace Sideplay
             Console.WriteLine("Simulated speech, room noise, hum and click passed.");
         }
 
+        private sealed class FakeSource : IMicSource
+        {
+            internal static int Live, Most, Opens;
+            internal static int CloseMs;
+            internal Func<float> Next = () => .3f;
+            internal FakeSource() { Interlocked.Increment(ref Opens); int live = Interlocked.Increment(ref Live); if (live > Most) Most = live; }
+            public float Read() => Next();
+            public void Dispose() { Thread.Sleep(CloseMs); Interlocked.Decrement(ref Live); }
+        }
+
+        // The real opening logic with a pretend mic behind it.
+        private static async Task CheckOpening()
+        {
+            var patience = TimeSpan.FromMilliseconds(600);
+            var gap = TimeSpan.FromMilliseconds(30);
+            Exception Refusal(uint code) => new COMException("Refused", unchecked((int)code));
+            int tries = 0;
+            MicLevel Start(Func<IMicSource> open) => new MicLevel(() => { Interlocked.Increment(ref tries); return open(); }, patience, gap);
+
+            var level = Start(() => tries < 4 ? throw Refusal(0x88890004) : new FakeSource());
+            await Until(() => level.Ready, "open on a later try");
+            Require(tries == 4 && !level.Failed && level.Level == .3f, "quiet retry");
+            level.Dispose();
+            await Until(() => FakeSource.Live == 0, "close");
+
+            level = Start(() => throw Refusal(0x8889000A));
+            await Until(() => level.Failed, "give up");
+            Require(!level.Ready && level.Error == unchecked((int)0x8889000A), "keep the reason");
+
+            // A mic that drops is opened again.
+            tries = 0;
+            level = Start(() => { int left = tries == 1 ? 3 : int.MaxValue; return new FakeSource { Next = () => left-- > 0 ? .2f : throw Refusal(0x88890004) }; });
+            await Until(() => tries == 2 && FakeSource.Live == 1, "reopen after a drop");
+            Require(!level.Failed, "a short drop is not a failure");
+
+            // The next mic waits until the last one has closed.
+            FakeSource.CloseMs = 150;
+            FakeSource.Most = 0;
+            level.Dispose();
+            level = Start(() => new FakeSource());
+            await Until(() => level.Ready, "open after the last mic closed");
+            Require(FakeSource.Most == 1, "never hold two mics");
+
+            // Cancel while waiting for a turn, while retrying, and while Windows is still opening.
+            int before = FakeSource.Opens;
+            var waiting = Start(() => new FakeSource());
+            waiting.Dispose();
+            level.Dispose();
+            await Until(() => FakeSource.Live == 0, "close again");
+            FakeSource.CloseMs = 0;
+            tries = 0;
+            level = Start(() => throw Refusal(0x88890004));
+            await Until(() => tries > 0, "first try");
+            level.Dispose();
+            int stopped = tries;
+            var late = new ManualResetEventSlim();
+            var slow = Start(() => { late.Wait(); return new FakeSource(); });
+            await Until(() => tries > stopped, "slow open");
+            slow.Dispose();
+            stopped = tries;
+            late.Set();
+            await Task.Delay(120);
+            Require(FakeSource.Live == 0 && FakeSource.Opens == before + 1 && tries == stopped && !level.Failed && !waiting.Ready, "cancel releases the mic");
+
+            Require(MicTest.Explain(unchecked((int)0x80070005)).Contains("Privacy") && MicTest.Explain(unchecked((int)0x8889000A)).Contains("Another app") &&
+                MicTest.Explain(unchecked((int)0x80070490)).Contains("isn’t connected") && MicTest.Explain(unchecked((int)0x88890004)).Contains("isn’t connected") &&
+                MicTest.Explain(unchecked((int)0x80004002)).EndsWith("(0x80004002)") && !MicTest.Explain(unchecked((int)0x80004002)).Contains("Privacy"), "say the real reason");
+            Console.WriteLine("Simulated mic retries, drops, switching and cancel passed.");
+        }
+
+        // Several threads look up the default mic and its meter at once. Opens no mic.
+        private static async Task CheckLookups()
+        {
+            if (DefaultMic.Read(0) == null) return;
+            var errors = new List<Exception>();
+            void Look()
+            {
+                for (int i = 0; i < 100; i++)
+                    try { using (var meter = new PhoneMeter(DefaultMic.Read(0))) meter.Read(); }
+                    catch (Exception ex) { lock (errors) errors.Add(ex); }
+            }
+            var others = Enumerable.Range(0, 3).Select(i => Task.Run(Look)).ToArray();
+            Look();
+            await Task.WhenAll(others);
+            if (errors.Count > 0) throw new Exception($"{errors.Count} mic lookups failed.", errors[0]);
+            Console.WriteLine("400 overlapping mic lookups passed.");
+        }
+
         internal static async Task Run()
         {
             CheckSpeech();
+            await CheckLookups();
+            await CheckOpening();
             var window = Program.LoadWindow();
             window.ShowActivated = false;
             window.ShowInTaskbar = false;
@@ -68,7 +164,7 @@ namespace Sideplay
             var opened = new List<FakeMic>();
             FakeMic.Now = 0;
             using (var test = new MicTest(window, area, real => { var mic = new FakeMic(real); opened.Add(mic); return mic; },
-                TimeSpan.FromMilliseconds(2500), TimeSpan.FromMilliseconds(250)))
+                TimeSpan.FromMilliseconds(2500), TimeSpan.FromMilliseconds(250), TimeSpan.FromMilliseconds(60)))
             {
                 window.Show();
                 area.Visibility = Visibility.Visible;
@@ -89,7 +185,10 @@ namespace Sideplay
                 Click();
                 Require(!test.Testing && opened.Count == 2 && opened[1].Closed, "stop button");
                 Click();
-                test.MicChanged();
+                for (int i = 0; i < 3; i++) test.MicChanged();
+                Require(opened.Count == 3, "wait for the changes to settle");
+                await Until(() => opened.Count == 4, "reopen");
+                await Task.Delay(150);
                 Require(opened.Count == 4 && opened[2].Closed && !opened[3].Closed && test.Testing, "follow another mic");
                 window.Hide();
                 Require(opened[3].Closed && !test.Testing, "hiding the window closes the mic");
@@ -111,12 +210,22 @@ namespace Sideplay
                 test.SetCall(false, false);
                 Require(opened[6].Closed && button.IsEnabled && text.Text == MicTest.Idle, "clear after the call");
 
-                FakeMic.Broken = true;
+                // The test time starts only once the mic is open.
+                FakeMic.Slow = true;
                 Click();
-                await Until(() => text.Text == MicTest.Failed, "explain a blocked mic");
+                await Task.Delay(400);
+                Require(test.Testing && text.Text == MicTest.Opening, "say the mic is opening");
+                FakeMic.Slow = false;
+                await Until(() => text.Text == MicTest.Listening, "ask for speech once open");
+                Click();
+                FakeMic.Broken = true;
+                FakeMic.Code = unchecked((int)0x80070005);
+                Click();
+                await Until(() => text.Text == MicTest.Explain(FakeMic.Code), "explain a blocked mic");
                 Require(!test.Testing && opened.All(m => m.Closed), "failure closes the mic");
                 FakeMic.Broken = false;
                 Click();
+                Require(text.Text == MicTest.Opening, "clear the old failure");
             }
             Require(opened.All(m => m.Closed), "exit closes the mic");
             window.Close();

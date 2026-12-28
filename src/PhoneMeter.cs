@@ -37,23 +37,7 @@ namespace Sideplay
             return null;
         }
 
-        internal PhoneMeter(string id)
-        {
-            var devices = (IMMDeviceEnumerator)new MMDeviceEnumerator();
-            IMMDevice device = null;
-            try
-            {
-                devices.GetDevice(id, out device);
-                var iid = typeof(IAudioMeterInformation).GUID;
-                const int clsctxAll = 23;
-                device.Activate(ref iid, clsctxAll, IntPtr.Zero, out meter);
-            }
-            finally
-            {
-                if (device != null) Marshal.ReleaseComObject(device);
-                Marshal.ReleaseComObject(devices);
-            }
-        }
+        internal PhoneMeter(string id) { meter = AudioDevice.Activate<IAudioMeterInformation>(id); }
 
         public float Read()
         {
@@ -65,24 +49,6 @@ namespace Sideplay
         {
             if (meter != null) Marshal.ReleaseComObject(meter);
             meter = null;
-        }
-
-        [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
-        private class MMDeviceEnumerator { }
-
-        // Only the leading COM methods through the needed slot are declared.
-        [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IMMDeviceEnumerator
-        {
-            void EnumAudioEndpoints(int flow, uint states, out IntPtr collection);
-            void GetDefaultAudioEndpoint(int flow, int role, out IMMDevice endpoint);
-            void GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice endpoint);
-        }
-
-        [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IMMDevice
-        {
-            void Activate(ref Guid id, int context, IntPtr options, [MarshalAs(UnmanagedType.Interface)] out IAudioMeterInformation result);
         }
 
         [ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

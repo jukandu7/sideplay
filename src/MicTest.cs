@@ -13,7 +13,9 @@ namespace Sideplay
     internal interface IMicLevel : IDisposable
     {
         float Level { get; }
+        bool Ready { get; }
         bool Failed { get; }
+        int Error { get; }
     }
 
     // Shows the microphone level during a test, or while Windows uses the mic for a call.
@@ -21,10 +23,10 @@ namespace Sideplay
     internal sealed class MicTest : IDisposable
     {
         internal const string Idle = "Click Test mic and speak. The wave moves when your mic hears you.";
+        internal const string Opening = "Opening your mic…";
         internal const string Listening = "Speak now…";
         internal const string Heard = "Your mic is working.";
         internal const string Quiet = "No sound from this mic. Check its mute button or pick another mic.";
-        internal const string Failed = "Windows couldn’t open this mic. Allow it for desktop apps in Settings > Privacy & security > Microphone, or pick another mic.";
         internal const string Faint = "Your mic is on, but only faint sound is coming in. Speak closer or pick another mic.";
         internal const string InCall = "This is your mic level during the call. It shows what this PC picks up.";
 
@@ -39,14 +41,16 @@ namespace Sideplay
         private readonly Stopwatch clock = new Stopwatch();
         private IMicLevel level;
         private SpeechCheck speech = new SpeechCheck();
-        private bool call, callHere, disposed;
+        // Changing the mic raises several Windows events in a row.
+        private readonly DispatcherTimer settle;
+        private bool call, callHere, disposed, ready;
 
         // True only while Sideplay itself holds the microphone open.
         internal bool Testing { get; private set; }
         internal bool Watching => level != null;
 
         internal MicTest(Window window, FrameworkElement area, Func<bool, IMicLevel> open = null,
-                         TimeSpan? limit = null, TimeSpan? patience = null)
+                         TimeSpan? limit = null, TimeSpan? patience = null, TimeSpan? settle = null)
         {
             this.window = window;
             this.area = area;
@@ -59,6 +63,8 @@ namespace Sideplay
             text.Text = Idle;
             button.Click += Clicked;
             timer.Tick += Tick;
+            this.settle = new DispatcherTimer { Interval = settle ?? TimeSpan.FromMilliseconds(300) };
+            this.settle.Tick += Settled;
             window.IsVisibleChanged += VisibilityChanged;
             window.StateChanged += StateChanged;
         }
@@ -92,25 +98,51 @@ namespace Sideplay
             button.IsEnabled = !call;
         }
 
-        // Follow a new default microphone without extending the test.
+        // Follow a new default microphone. A burst of changes opens it once.
         internal void MicChanged()
         {
-            if (level == null) { if (!disposed) text.Text = Idle; return; }
+            if (disposed) return;
+            if (level == null) { text.Text = Idle; return; }
+            settle.Stop();
+            settle.Start();
+        }
+
+        private void Settled(object sender, EventArgs e)
+        {
+            settle.Stop();
+            if (level == null) return;
             level.Dispose();
-            level = open(Testing);
-            speech = new SpeechCheck();
+            Open();
+        }
+
+        internal static string Explain(int error)
+        {
+            string code = $" (0x{error:X8})";
+            switch (unchecked((uint)error))
+            {
+                case 0x80070005: return "Windows blocked this mic. Allow it for desktop apps in Settings > Privacy & security > Microphone." + code;
+                case 0x8889000A: return "Another app is using this mic. Close that app or pick another mic." + code;
+                case 0x80070490: case 0x88890004: return "This mic isn’t connected. Plug it in or pick another mic." + code;
+                default: return "Windows couldn’t open this mic. Try again or pick another mic." + code;
+            }
         }
 
         private void Start(bool test)
         {
             Testing = test;
+            button.Content = test ? "Stop" : "Test mic";
+            Open();
+            timer.Start();
+        }
+
+        private void Open()
+        {
             speech = new SpeechCheck();
             wave.Clear();
-            level = open(test);
-            clock.Restart();
-            text.Text = test ? Listening : InCall;
-            button.Content = test ? "Stop" : "Test mic";
-            timer.Start();
+            ready = false;
+            clock.Reset();
+            text.Text = Testing ? Opening : InCall;
+            level = open(Testing);
         }
 
         private void Finish() => Stop(Result(Idle));
@@ -120,6 +152,7 @@ namespace Sideplay
         private void Stop(string message)
         {
             timer.Stop();
+            settle.Stop();
             level?.Dispose();
             level = null;
             Testing = false;
@@ -132,8 +165,15 @@ namespace Sideplay
         {
             if (level.Failed)
             {
-                Stop(Testing ? Failed : Idle);
+                Stop(Testing ? Explain(level.Error) : Idle);
                 return;
+            }
+            // The test time starts once the mic is really open.
+            if (!ready)
+            {
+                if (!level.Ready) return;
+                ready = true;
+                clock.Restart();
             }
             var now = clock.Elapsed;
             float peak = level.Level;
@@ -151,6 +191,7 @@ namespace Sideplay
             disposed = true;
             button.Click -= Clicked;
             timer.Tick -= Tick;
+            settle.Tick -= Settled;
             window.IsVisibleChanged -= VisibilityChanged;
             window.StateChanged -= StateChanged;
         }
@@ -184,56 +225,109 @@ namespace Sideplay
         }
     }
 
-    // Windows only measures a mic that is in use. A test keeps it in use by opening a
-    // stream and throwing every packet away unread. All COM objects stay on this thread.
+    internal interface IMicSource : IDisposable
+    {
+        float Read();
+    }
+
+    // Opens the mic and reads its level on a thread of its own, and tries again for a few
+    // seconds if Windows refuses. Only one is open at a time.
     internal sealed class MicLevel : IMicLevel
     {
-        private readonly ManualResetEvent stop = new ManualResetEvent(false);
-        private readonly bool test;
+        private static readonly SemaphoreSlim Turn = new SemaphoreSlim(1);
+        private readonly CancellationTokenSource stop = new CancellationTokenSource();
+        private readonly Func<IMicSource> open;
+        private readonly TimeSpan patience, gap;
         private volatile float level;
-        private volatile bool failed;
+        private volatile bool ready, failed;
+        private volatile int error;
         public float Level => level;
+        public bool Ready => ready;
         public bool Failed => failed;
+        public int Error => error;
 
-        internal MicLevel(bool test)
+        internal MicLevel(bool test) : this(() => new MicSource(test)) { }
+
+        internal MicLevel(Func<IMicSource> open, TimeSpan? patience = null, TimeSpan? gap = null)
         {
-            this.test = test;
+            this.open = open;
+            this.patience = patience ?? TimeSpan.FromSeconds(3);
+            this.gap = gap ?? TimeSpan.FromMilliseconds(250);
             new Thread(Run) { IsBackground = true, Name = "Mic level" }.Start();
         }
 
         private void Run()
         {
-            Stream stream = null;
-            PhoneMeter meter = null;
+            var token = stop.Token;
+            var trying = Stopwatch.StartNew();
+            error = unchecked((int)0x800705B4); // Timed out waiting for the last mic to close.
+            while (!token.IsCancellationRequested)
+            {
+                bool mine = false;
+                try
+                {
+                    var left = patience - trying.Elapsed;
+                    mine = Turn.Wait(left > TimeSpan.Zero ? left : TimeSpan.Zero, token);
+                    if (mine)
+                        using (var source = open())
+                            while (!token.IsCancellationRequested)
+                            {
+                                level = source.Read();
+                                ready = true;
+                                trying.Restart();
+                                token.WaitHandle.WaitOne(10);
+                            }
+                }
+                catch (OperationCanceledException) { return; }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine("Mic level unavailable: " + ex.Message);
+                    error = ex.HResult;
+                    level = 0;
+                }
+                finally { if (mine) Turn.Release(); }
+                if (token.IsCancellationRequested) return;
+                if (trying.Elapsed + gap >= patience)
+                {
+                    failed = true;
+                    return;
+                }
+                token.WaitHandle.WaitOne(gap);
+            }
+        }
+
+        public void Dispose() => stop.Cancel();
+    }
+
+    // Windows only measures a mic that is in use. A test keeps it in use by opening a
+    // stream and throwing every packet away unread. All COM objects stay on one thread.
+    internal sealed class MicSource : IMicSource
+    {
+        private readonly Stream stream;
+        private readonly PhoneMeter meter;
+
+        internal MicSource(bool test)
+        {
+            // The mic Windows used for calls in a live test.
+            string id = DefaultMic.Read(0) ?? throw new COMException("No microphone", AudioDevice.NotFound);
             try
             {
-                // The mic Windows used for calls in a live test.
-                string id = DefaultMic.Read(0) ?? throw new InvalidOperationException("No microphone");
                 if (test) stream = new Stream(id);
                 meter = new PhoneMeter(id);
-                while (!stop.WaitOne(10))
-                {
-                    stream?.Discard();
-                    level = meter.Read();
-                }
             }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("Mic level unavailable: " + ex.Message);
-                failed = true;
-            }
-            finally
-            {
-                meter?.Dispose();
-                stream?.Dispose();
-                stop.Dispose();
-            }
+            catch { Dispose(); throw; }
+        }
+
+        public float Read()
+        {
+            stream?.Discard();
+            return meter.Read();
         }
 
         public void Dispose()
         {
-            try { stop.Set(); }
-            catch (ObjectDisposedException) { /* The thread already ended. */ }
+            meter?.Dispose();
+            stream?.Dispose();
         }
 
         private sealed class Stream : IDisposable
@@ -243,27 +337,18 @@ namespace Sideplay
 
             internal Stream(string id)
             {
-                var devices = (IDevices)new Enumerator();
-                IDevice device = null;
                 IntPtr format = IntPtr.Zero;
                 try
                 {
-                    devices.GetDevice(id, out device);
-                    var iid = typeof(IClient).GUID;
-                    device.Activate(ref iid, 23, IntPtr.Zero, out client);
+                    client = AudioDevice.Activate<IClient>(id);
                     client.MixFormat(out format);
                     client.Initialize(0, 0, TimeSpan.FromMilliseconds(200).Ticks, 0, format, IntPtr.Zero);
-                    iid = typeof(ICapture).GUID;
+                    var iid = typeof(ICapture).GUID;
                     client.GetService(ref iid, out capture);
                     client.Start();
                 }
                 catch { Dispose(); throw; }
-                finally
-                {
-                    if (format != IntPtr.Zero) Marshal.FreeCoTaskMem(format);
-                    if (device != null) Marshal.ReleaseComObject(device);
-                    Marshal.ReleaseComObject(devices);
-                }
+                finally { if (format != IntPtr.Zero) Marshal.FreeCoTaskMem(format); }
             }
 
             internal void Discard()
@@ -292,24 +377,7 @@ namespace Sideplay
             }
         }
 
-        [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
-        private class Enumerator { }
-
         // Unused slots preserve the native vtable order.
-        [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IDevices
-        {
-            void EnumAudioEndpoints();
-            void GetDefaultAudioEndpoint();
-            void GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IDevice device);
-        }
-
-        [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IDevice
-        {
-            void Activate(ref Guid id, int context, IntPtr options, [MarshalAs(UnmanagedType.Interface)] out IClient result);
-        }
-
         [ComImport, Guid("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         private interface IClient
         {

@@ -84,24 +84,7 @@ namespace Sideplay
             }
         }
 
-        internal static string Read(int role)
-        {
-            var devices = (IDevices)new Enumerator();
-            IDevice device = null;
-            try
-            {
-                int result = devices.GetDefault(1, role, out device);
-                if (result == unchecked((int)0x80070490)) return null; // No microphone holds this role.
-                Marshal.ThrowExceptionForHR(result);
-                device.GetId(out string id);
-                return id;
-            }
-            finally
-            {
-                if (device != null) Marshal.ReleaseComObject(device);
-                Marshal.ReleaseComObject(devices);
-            }
-        }
+        internal static string Read(int role) => AudioDevice.DefaultMic(role);
 
         internal static void Write(string id, int role)
         {
@@ -110,27 +93,8 @@ namespace Sideplay
             finally { Marshal.ReleaseComObject(policy); }
         }
 
-        [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
-        private class Enumerator { }
-
         [ComImport, Guid("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9")]
         private class PolicyConfig { }
-
-        // Unused slots preserve the native vtable order.
-        [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IDevices
-        {
-            void EnumAudioEndpoints();
-            [PreserveSig] int GetDefault(int flow, int role, out IDevice device);
-        }
-
-        [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IDevice
-        {
-            void Activate();
-            void OpenPropertyStore();
-            void GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
-        }
 
         // Undocumented by Microsoft, but used by common audio switchers.
         [ComImport, Guid("F8679F50-850A-41CF-9C72-430F290290C8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
