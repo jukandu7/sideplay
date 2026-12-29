@@ -27,7 +27,16 @@ OutputDir=bin
 OutputBaseFilename=Sideplay-Setup
 SetupIconFile=src\Sideplay.ico
 UninstallDisplayIcon={app}\Sideplay.exe
-WizardStyle=modern
+WizardStyle=modern dark hidebevels
+WizardSizePercent=100
+
+[Messages]
+SetupWindowTitle=Sideplay setup
+WizardSelectTasks=Install Sideplay
+WizardPreparing=Sideplay is still open
+CannotContinue=Then click Back and try again.
+WizardInstalling=Installing Sideplay
+FinishedHeadingLabel=Sideplay is installed
 
 ; Windows remembers the shortcut choices for the next setup. Start with Windows is only asked
 ; the first time. After that the checkbox in Sideplay decides.
@@ -70,6 +79,64 @@ begin
   Result := FirstInstall;
 end;
 
+// One small window: a heading, the choices and two buttons, all on the same left edge.
+procedure InitializeWizard();
+var
+  Wide, High, Edge, Inner: Integer;
+begin
+  Wide := ScaleX(380);
+  High := ScaleY(208);
+  Edge := ScaleX(24);
+  Inner := Wide - 2 * Edge;
+  with WizardForm do
+  begin
+    ClientWidth := Wide;
+    ClientHeight := High;
+    CancelButton.Left := Wide - Edge - CancelButton.Width;
+    NextButton.Left := CancelButton.Left - ScaleX(10) - NextButton.Width;
+    CancelButton.Top := High - ScaleY(18) - CancelButton.Height;
+    NextButton.Top := CancelButton.Top;
+    BackButton.Top := CancelButton.Top;
+    BackButton.Left := NextButton.Left - ScaleX(10) - BackButton.Width;
+    OuterNotebook.SetBounds(0, 0, Wide, CancelButton.Top - ScaleY(8));
+    MainPanel.SetBounds(0, 0, Wide, ScaleY(62));
+    WizardSmallBitmapImage.Visible := False;
+    PageDescriptionLabel.Visible := False;
+    PageNameLabel.Font.Size := 15;
+    PageNameLabel.SetBounds(Edge, ScaleY(20), Inner, ScaleY(30));
+    InnerNotebook.SetBounds(Edge - ScaleX(2), ScaleY(66), Inner + ScaleX(2), OuterNotebook.Height - ScaleY(66));
+    SelectTasksLabel.Visible := False;
+    TasksList.SetBounds(0, 0, InnerNotebook.Width, InnerNotebook.Height);
+    FilenameLabel.Visible := False;
+    StatusLabel.Visible := False;
+    ProgressGauge.SetBounds(ScaleX(2), ScaleY(14), Inner, ScaleY(10));
+    WizardBitmapImage2.Visible := False;
+    FinishedLabel.Visible := False;
+    FinishedHeadingLabel.Font.Size := 15;
+  end;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  with WizardForm do
+    if CurPageID = wpSelectTasks then
+    begin
+      NextButton.Caption := 'Install';
+      if not FirstInstall then
+      begin
+        PageNameLabel.Caption := 'Update Sideplay';
+        NextButton.Caption := 'Update';
+      end;
+    end
+    else if CurPageID = wpFinished then
+    begin
+      // Inno places these again when the page opens.
+      FinishedHeadingLabel.SetBounds(ScaleX(24), ScaleY(20), ClientWidth - ScaleX(48), ScaleY(30));
+      RunList.SetBounds(ScaleX(22), ScaleY(66), ClientWidth - ScaleX(46), ScaleY(40));
+      NextButton.Left := CancelButton.Left;
+    end;
+end;
+
 function OpenEvent(Access: Cardinal; Inherit: Integer; Name: String): THandle;
   external 'OpenEventW@kernel32.dll stdcall';
 function SetEvent(Handle: THandle): Integer;
@@ -108,7 +175,7 @@ begin
     end;
   end;
   if IsRunning() then
-    Result := 'Sideplay is still open. Right-click its icon near the clock, choose Exit Sideplay, then run this setup again.';
+    Result := 'Right-click the Sideplay icon near the clock and choose Exit Sideplay.';
 end;
 
 // First time: sets Start with Windows as chosen. Later: keeps what Sideplay's own checkbox says.
