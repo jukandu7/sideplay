@@ -50,6 +50,19 @@ namespace Sideplay
                 using (var left = Registry.CurrentUser.OpenSubKey(settings)) Require(left == null, "settings removed");
                 var foreign = new StartupSetting(run, other, key + @"\Approved") { Enabled = true };
                 Require(Installed.Clean(startup, settings, logs) && foreign.Enabled, "another copy's startup entry stays, and a second run is fine");
+                Require(foreign.EntryFolder == @"C:\Other" && startup.EntryFolder == @"C:\Other", "whose entry it is");
+                startup.TakeOver();
+                Require(startup.Enabled && !foreign.Enabled, "setup takes over the startup entry");
+                startup.Enabled = false;
+                startup.TakeOver();
+                Require(!startup.Enabled && startup.EntryFolder == null, "no entry stays no entry");
+                Registry.CurrentUser.CreateSubKey(settings).Dispose();
+                Directory.CreateDirectory(logs);
+                Require(Installed.Clean(startup, null, logs) && Directory.Exists(logs), "shared settings and log stay");
+                using (var left = Registry.CurrentUser.OpenSubKey(settings)) Require(left != null, "shared settings stay");
+                const string here = @"C:\Installed";
+                Require(!Installed.Shared(here, null, null) && !Installed.Shared(here, here + "\\", here) &&
+                    Installed.Shared(here, @"C:\Loose", null) && Installed.Shared(here, here, @"C:\Loose"), "another copy is noticed");
             }
             finally
             {
@@ -67,6 +80,20 @@ namespace Sideplay
             foreach (var none in new[] { Tag("v1.5.0"), Tag("v1.4.22"), Tag("latest"), Tag("v2"), "", null })
                 Require(await With(none).Newer() == null, "nothing newer");
             Require(await new Updates(new Version(1, 5, 0, 0), () => throw new Exception("Simulated")).Newer() == null, "offline is quiet");
+            // The app builds its panel before the event loop, where answers arrive on another thread.
+            var early = Program.LoadWindow();
+            var context = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(null);
+            PanelController first;
+            try { first = new PanelController(early, false, updates: new Updates(new Version(1, 5, 0, 0), async () => { await Task.Delay(20); return Tag("v1.5.1"); })); }
+            finally { SynchronizationContext.SetSynchronizationContext(context); }
+            using (first)
+            {
+                var found = (Button)early.FindName("Update");
+                for (int i = 0; found.Visibility != Visibility.Visible && i < 200; i++) await Task.Delay(10);
+                Require(found.Visibility == Visibility.Visible, "the first check at app start shows the button");
+                first.Exit();
+            }
             var window = Program.LoadWindow();
             using (var panel = new PanelController(window, false))
             {

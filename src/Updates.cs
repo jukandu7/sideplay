@@ -42,8 +42,10 @@ namespace Sideplay
             return match.Success ? new Version(match.Groups[1].Value) : null;
         }
 
-        private static async Task<string> Read()
+        internal static async Task<string> Read()
         {
+            // This kind of build starts with older encryption that GitHub refuses.
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             var request = WebRequest.CreateHttp(Latest);
             request.UserAgent = "Sideplay";
             request.Accept = "application/vnd.github+json";

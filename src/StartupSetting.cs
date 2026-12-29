@@ -31,6 +31,26 @@ namespace Sideplay
             }
         }
 
+        // The folder of the copy that Windows starts, or null without an entry.
+        internal string EntryFolder
+        {
+            get
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(keyPath))
+                {
+                    var match = System.Text.RegularExpressions.Regex.Match(key?.GetValue(ValueName) as string ?? "", "^\"([^\"]+)\"");
+                    return match.Success ? System.IO.Path.GetDirectoryName(match.Groups[1].Value) : null;
+                }
+            }
+        }
+
+        // Points an existing entry to this copy. No entry stays no entry, and one turned off in Windows stays off.
+        internal void TakeOver()
+        {
+            using (var key = Registry.CurrentUser.OpenSubKey(keyPath, writable: true))
+                if (key?.GetValue(ValueName) is string) key.SetValue(ValueName, command, RegistryValueKind.String);
+        }
+
         public bool Enabled
         {
             get

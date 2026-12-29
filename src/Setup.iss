@@ -49,14 +49,29 @@ begin
     Result := 'Sideplay is still open. Right-click its icon near the clock, choose Exit Sideplay, then run this setup again.';
 end;
 
-// After the user confirmed and before the program file is deleted: closes Sideplay
-// and removes call setup, settings and the log.
+// Moves Start with Windows from a loose copy to this one.
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Code: Integer;
+begin
+  if CurStep = ssPostInstall then
+    Exec(ExpandConstant('{app}\Sideplay.exe'), '--installed', '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+// After the user confirmed and before any file is deleted: closes Sideplay and removes its call setup and settings.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Code: Integer;
 begin
   if (CurUninstallStep <> usUninstall) or not FileExists(ExpandConstant('{app}\Sideplay.exe')) then exit;
-  if not Exec(ExpandConstant('{app}\Sideplay.exe'), '--uninstall', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+  if not Exec(ExpandConstant('{app}\Sideplay.exe'), '--uninstall', '', SW_HIDE, ewWaitUntilTerminated, Code) then Code := 2;
+  if Code = 1 then
+  begin
+    SuppressibleMsgBox('Sideplay is still open. Right-click its icon near the clock, choose Exit Sideplay, then uninstall again.',
+      mbError, MB_OK, IDOK);
+    Abort;
+  end;
+  if Code <> 0 then
     SuppressibleMsgBox('Sideplay couldn''t remove everything. Some settings or the call setup may still be on this PC.',
       mbInformation, MB_OK, IDOK);
 end;

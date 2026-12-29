@@ -6,10 +6,11 @@ using Microsoft.Win32;
 
 namespace Sideplay
 {
-    // What the setup file asks of Sideplay. Both commands run without a window.
+    // What the setup file asks of Sideplay. These commands run without a window.
     internal static class Installed
     {
-        internal const string CloseArgument = "--close", UninstallArgument = "--uninstall";
+        internal const string CloseArgument = "--close", UninstallArgument = "--uninstall", InstalledArgument = "--installed";
+        internal const int StillOpen = 1, Partly = 2;
         internal const string ExitName = @"Local\Sideplay.Exit.209C7FF8";
 
         // Asks the running copy to exit and waits for it. False when it still runs.
@@ -34,23 +35,37 @@ namespace Sideplay
             return true;
         }
 
-        // Leaves nothing of Sideplay behind but the program file, which the uninstaller deletes.
+        // Start with Windows follows from a loose copy to the installed one.
+        internal static int TakeOver() => Try(() => new StartupSetting().TakeOver()) ? 0 : Partly;
+
+        // Removes what belongs to this copy. A loose copy in another folder keeps its call setup,
+        // startup entry and settings.
         internal static int Uninstall(string showName)
         {
-            if (!Close(showName, ExitName, TimeSpan.FromSeconds(12))) return 1;
-            bool clean = Try(() =>
-            {
-                if (!Task.Run(CallSetup.RemoveAll).Wait(TimeSpan.FromSeconds(30))) throw new TimeoutException();
-            });
-            clean &= Clean(new StartupSetting(), LastSession.DefaultKey, Path.GetDirectoryName(CallLog.Default));
-            return clean ? 0 : 1;
+            if (!Close(showName, ExitName, TimeSpan.FromSeconds(12))) return StillOpen;
+            string folder = Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location);
+            var startup = new StartupSetting();
+            string calls = null, starts = null;
+            bool clean = Try(() => calls = CallSetup.PackageFolder()) & Try(() => starts = startup.EntryFolder);
+            if (CallSetup.SameFolder(calls, folder))
+                clean &= Try(() =>
+                {
+                    if (!Task.Run(CallSetup.RemoveAll).Wait(TimeSpan.FromSeconds(30))) throw new TimeoutException();
+                });
+            clean &= Clean(startup, Shared(folder, calls, starts) || !clean ? null : LastSession.DefaultKey, Path.GetDirectoryName(CallLog.Default));
+            return clean ? 0 : Partly;
         }
 
-        // Another copy's startup entry stays, because it belongs to that copy.
+        // True when another copy still uses the settings and the log.
+        internal static bool Shared(string folder, params string[] used) =>
+            Array.Exists(used, other => !string.IsNullOrEmpty(other) && !CallSetup.SameFolder(other, folder));
+
+        // Another copy's startup entry stays. Without settings to remove, the log stays too.
         internal static bool Clean(StartupSetting startup, string settings, string logs) =>
             Try(() => { if (startup.Enabled) startup.Enabled = false; }) &
-            Try(() => Registry.CurrentUser.DeleteSubKeyTree(settings, false)) &
-            Try(() => { if (Directory.Exists(logs)) Directory.Delete(logs, true); });
+            (settings == null ||
+             Try(() => Registry.CurrentUser.DeleteSubKeyTree(settings, false)) &
+             Try(() => { if (Directory.Exists(logs)) Directory.Delete(logs, true); }));
 
         private static bool Try(Action act)
         {

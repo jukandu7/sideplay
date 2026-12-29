@@ -133,6 +133,9 @@ namespace Sideplay
             return string.IsNullOrEmpty(package?.EffectiveExternalPath) ? package?.UserExternalPath : package.EffectiveExternalPath;
         }
 
+        // The folder that call setup points to, or null without call setup.
+        internal static string PackageFolder() => Supported() ? InstalledFolder() : null;
+
         // Installing unsigned packages and reading calls both need Windows 11.
         private static bool Supported() =>
             ApiInformation.IsApiContractPresent("Windows.Foundation.UniversalApiContract", 14) &&

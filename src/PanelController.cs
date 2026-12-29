@@ -133,7 +133,8 @@ namespace Sideplay
             {
                 updateCheck.Tick += (s, e) => _ = CheckUpdate(updates);
                 updateCheck.Start();
-                _ = CheckUpdate(updates);
+                // Runs once the window's own thread is ready, so the answer comes back to it.
+                window.Dispatcher.InvokeAsync(() => CheckUpdate(updates));
             }
 
             if (!enableTray) return;
