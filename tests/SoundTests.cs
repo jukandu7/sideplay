@@ -38,7 +38,9 @@ namespace Sideplay
             private readonly Stopwatch held = new Stopwatch();
             public bool Streams() => Broken ? throw new InvalidOperationException("Simulated") : On;
             public float Level() => On && (muted ? Rises && held.ElapsedMilliseconds >= Needs : !Stuck) ? .4f : 0;
-            public IMixerEntry Entry() => NoEntry ? null : this;
+            internal volatile int Looks;
+            public IMixerEntry Entry() { Looks++; return NoEntry ? null : this; }
+            public string Seen => "nothing";
             public bool Muted
             {
                 get => muted;
@@ -82,6 +84,18 @@ namespace Sideplay
             Require(timed.Waiting && timed.Began == At(5), "a silent start is watched closely");
             Tries(timed, 6, 30, t => 0);
             Require(!timed.Waiting && timed.Tries == 3 && timed.Began == At(5), "no close watch after the last try");
+            // Without a mixer entry nothing is tried: quick looks, then slow ones, and no try is used up.
+            var missing = New();
+            int looks = 0;
+            bool fast = false;
+            for (int i = 0; i < 100; i++)
+                if (missing.Stuck(true, 0, false, At(i * .1))) { missing.Missed(); looks++; }
+                else if (i > 40) fast |= missing.Waiting;
+            Require(looks >= 5 && looks <= 8 && !fast && missing.Tries == 0 && missing.Began == At(0), "slower looks for a missing entry");
+            Require(missing.Found() == looks && missing.Found() == 0 && Tries(missing, 10, 60, t => 0) == 3, "all tries are left once the entry is there");
+            missing.Stuck(false, 0, false, At(60));
+            missing.Stuck(true, 0, false, At(61));
+            Require(missing.Waiting && missing.Began == At(61), "the next stream starts fresh");
             const string input = "{0.0.1.00000000}.{11111111-2222-3333-4444-555555555555}";
             Require(PhoneSound.Belongs("a|b%b{11111111-2222-3333-4444-555555555555}", input) && !PhoneSound.Belongs("a|b%b{99999999-2222-3333-4444-555555555555}", input) &&
                 !PhoneSound.Belongs(null, input) && !PhoneSound.Belongs("anything", "") , "only the phone's own mixer entry");
@@ -161,6 +175,36 @@ namespace Sideplay
                 Require(sound.Mutes == 0, "a missing entry or failing device is harmless");
             }
 
+            // The entry comes late, after more looks than there are tries. The first mute is still the short one.
+            sound = new FakeSound { On = true, Stuck = true, NoEntry = true };
+            using (var guard = Guard(sound, note))
+            {
+                guard.Slow = TimeSpan.FromMilliseconds(40);
+                guard.Hush = TimeSpan.FromSeconds(30);
+                guard.Follow("a");
+                await Until(() => sound.Looks > SoundGuard.MostTries + 2, "keep looking for the entry");
+                Require(sound.Mutes == 0, "nothing to mute yet");
+                sound.NoEntry = false;
+                await Until(() => !sound.Stuck && !sound.Muted, "freed once the entry is there");
+                Require(sound.Mutes == 1 && !note.Left, "one short try");
+            }
+
+            // The phone stops before its entry appears. The next stream is checked as usual.
+            sound = new FakeSound { On = true, Stuck = true, NoEntry = true };
+            using (var guard = Guard(sound, note))
+            {
+                guard.Slow = TimeSpan.FromMilliseconds(40);
+                guard.Follow("a");
+                await Until(() => sound.Looks > 1, "look for the entry");
+                sound.On = false; await Task.Delay(100);
+                int seen = sound.Looks;
+                await Task.Delay(200);
+                Require(sound.Looks == seen && sound.Mutes == 0, "no looks once the phone stops");
+                sound.NoEntry = false; sound.On = true;
+                await Until(() => !sound.Stuck && !sound.Muted, "the next stream is freed");
+                Require(sound.Mutes == 1, "one try for the next stream");
+            }
+
             sound = new FakeSound { On = true, Stuck = true };
             using (var guard = Guard(sound, note, () => true))
             {
@@ -193,7 +237,7 @@ namespace Sideplay
                 Require(!new MuteNote(key).Left, "cleared");
             }
             finally { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(key, false); }
-            Console.WriteLine("Simulated freeing of stuck phone sound, user mute, calls, closing and crash passed.");
+            Console.WriteLine("Simulated freeing of stuck phone sound, late mixer entry, user mute, calls, closing and crash passed.");
         }
     }
 }

@@ -61,8 +61,12 @@ namespace Sideplay
             return match.Success && session != null && session.IndexOf(match.Value.Trim('{', '}'), StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
+        public string Seen { get; private set; } = "nothing";
+
         public IMixerEntry Entry()
         {
+            Seen = "nothing";
+            string main = MediaDevice.GetDefaultAudioRenderId(AudioDeviceRole.Default) ?? "";
             var found = DeviceInformation.FindAllAsync(MediaDevice.GetAudioRenderSelector()).AsTask().GetAwaiter().GetResult();
             foreach (var device in found)
             {
@@ -78,7 +82,10 @@ namespace Sideplay
                         ((IControl)session).GetState(out int state);
                         ((IControl)session).GetId(out string name);
                         // 1 is active. Older entries can linger on other outputs.
-                        if (state == 1 && Belongs(name, input)) return new MixerEntry((IVolume)session);
+                        if (!Belongs(name, input)) continue;
+                        if (state == 1) return new MixerEntry((IVolume)session);
+                        string output = main.IndexOf(id.Value, StringComparison.OrdinalIgnoreCase) >= 0 ? "the default output" : "another output";
+                        Seen = (Seen == "nothing" ? "" : Seen + "; ") + $"{(state == 0 ? "inactive" : "closed")} on {output}";
                     }
                 }
                 catch (COMException) { /* This output is just going away. */ }
