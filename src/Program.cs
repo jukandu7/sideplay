@@ -11,7 +11,7 @@ using System.Windows.Markup;
 
 [assembly: AssemblyTitle("Sideplay")]
 [assembly: AssemblyDescription("Bluetooth audio receiver")]
-[assembly: AssemblyVersion("1.5.0.0")]
+[assembly: AssemblyVersion("1.5.1.0")]
 
 namespace Sideplay
 {
@@ -129,6 +129,7 @@ namespace Sideplay
             using (var show = new EventWaitHandle(false, EventResetMode.AutoReset,
                         ShowName, out bool first))
             using (var exit = new EventWaitHandle(false, EventResetMode.AutoReset, Installed.ExitName))
+            using (var call = new EventWaitHandle(false, EventResetMode.ManualReset, Installed.CallName))
             {
                 if (!first && !removing)
                 {
@@ -149,6 +150,7 @@ namespace Sideplay
                         updates: new Updates(Assembly.GetExecutingAssembly().GetName().Version)))
                     {
                         StartTimes.App.Step("panel");
+                        panel.CallHere = here => { if (here) call.Set(); else call.Reset(); };
                         window.Dispatcher.InvokeAsync(() => { if (StartTimes.App.Finish() is string line) CallLog.Write(line); },
                             System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                         var registration = ThreadPool.RegisterWaitForSingleObject(show,

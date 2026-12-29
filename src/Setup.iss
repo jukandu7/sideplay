@@ -44,6 +44,7 @@ FinishedHeadingLabel=Sideplay is installed
 Name: "desktop"; Description: "Add a desktop shortcut"
 Name: "startmenu"; Description: "Add to the Start menu"
 Name: "startup"; Description: "Start with Windows"; Check: IsFirstInstall
+Name: "oldcopy"; Description: "Delete the old Sideplay.exe"; Check: HasOldCopy
 
 [InstallDelete]
 Type: files; Name: "{autodesktop}\Sideplay.lnk"; Tasks: not desktop
@@ -63,12 +64,56 @@ Filename: "{app}\Sideplay.exe"; Description: "Open Sideplay"; Flags: nowait post
 const
   ShowName = 'Local\Sideplay.Show.209C7FF8';
   ExitName = 'Local\Sideplay.Exit.209C7FF8';
+  CallName = 'Local\Sideplay.Call.209C7FF8';
 
 var
-  FirstInstall: Boolean;
+  FirstInstall, OldPin: Boolean;
+  OldCopies: TStringList;
+
+// Notes a loose copy from before the setup existed. Only a Sideplay.exe that Windows starts or that is pinned counts.
+function AddOldCopy(Path: String): Boolean;
+begin
+  Result := (CompareText(ExtractFileName(Path), 'Sideplay.exe') = 0) and
+    (CompareText(Path, ExpandConstant('{localappdata}\Programs\Sideplay\Sideplay.exe')) <> 0) and FileExists(Path);
+  if Result and (OldCopies.IndexOf(Path) < 0) then OldCopies.Add(Path);
+end;
+
+procedure FindOldCopies();
+var
+  Entry, Pins: String;
+  Found: TFindRec;
+  Shell, Link: Variant;
+begin
+  OldCopies := TStringList.Create;
+  if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Sideplay', Entry) and (Copy(Entry, 1, 1) = '"') then
+  begin
+    Delete(Entry, 1, 1);
+    AddOldCopy(Copy(Entry, 1, Pos('"', Entry) - 1));
+  end;
+  Pins := ExpandConstant('{userappdata}\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\');
+  if not FindFirst(Pins + '*.lnk', Found) then exit;
+  try
+    // Without this Windows part, the pins are skipped.
+    Shell := CreateOleObject('WScript.Shell');
+    repeat
+      Link := Shell.CreateShortcut(Pins + Found.Name);
+      if AddOldCopy(Link.TargetPath) then OldPin := True;
+    until not FindNext(Found);
+  except
+    Log('Pins not read: ' + GetExceptionMessage);
+  finally
+    FindClose(Found);
+  end;
+end;
+
+function HasOldCopy(): Boolean;
+begin
+  Result := OldCopies.Count > 0;
+end;
 
 function InitializeSetup(): Boolean;
 begin
+  FindOldCopies();
   // Noted before anything is copied. The folder is the same as DefaultDirName.
   FirstInstall := not FileExists(ExpandConstant('{localappdata}\Programs\Sideplay\Sideplay.exe'));
   Result := True;
@@ -86,6 +131,7 @@ var
 begin
   Wide := ScaleX(380);
   High := ScaleY(208);
+  if HasOldCopy() then High := High + ScaleY(24);
   Edge := ScaleX(24);
   Inner := Wide - 2 * Edge;
   with WizardForm do
@@ -134,6 +180,12 @@ begin
       FinishedHeadingLabel.SetBounds(ScaleX(24), ScaleY(20), ClientWidth - ScaleX(48), ScaleY(30));
       RunList.SetBounds(ScaleX(22), ScaleY(66), ClientWidth - ScaleX(46), ScaleY(40));
       NextButton.Left := CancelButton.Left;
+      if OldPin and WizardIsTaskSelected('oldcopy') then
+      begin
+        FinishedLabel.Caption := 'Your taskbar still shows the old Sideplay. Unpin it, then pin the new one.';
+        FinishedLabel.SetBounds(ScaleX(24), ScaleY(112), ClientWidth - ScaleX(48), ScaleY(40));
+        FinishedLabel.Visible := True;
+      end;
     end;
 end;
 
@@ -143,6 +195,39 @@ function SetEvent(Handle: THandle): Integer;
   external 'SetEvent@kernel32.dll stdcall';
 function CloseHandle(Handle: THandle): Integer;
   external 'CloseHandle@kernel32.dll stdcall';
+function WaitForSingleObject(Handle: THandle; Milliseconds: Cardinal): Cardinal;
+  external 'WaitForSingleObject@kernel32.dll stdcall';
+
+// Sideplay sets this event while a call plays on this PC. Versions before 1.5.1 don't have it.
+function OnCall(): Boolean;
+var
+  Handle: THandle;
+begin
+  Handle := OpenEvent($100000, 0, CallName);
+  Result := Handle <> 0;
+  if not Result then exit;
+  Result := WaitForSingleObject(Handle, 0) = 0;
+  CloseHandle(Handle);
+end;
+
+// True when no call would be cut off, or when the user goes on anyway.
+function CallMayEnd(): Boolean;
+begin
+  Result := True;
+  if OnCall() then
+    Result := SuppressibleMsgBox('A call is playing on this PC. This closes Sideplay, so you will stop hearing the call here.' + #13#10#13#10 + 'Continue anyway?',
+      mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES;
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := (CurPageID <> wpSelectTasks) or CallMayEnd();
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  Result := CallMayEnd();
+end;
 
 // A running Sideplay holds the first event and exits on the second. The names are the same in Program.cs and Installed.cs.
 function IsRunning(): Boolean;
@@ -181,7 +266,7 @@ end;
 // First time: sets Start with Windows as chosen. Later: keeps what Sideplay's own checkbox says.
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  Code: Integer;
+  Code, I: Integer;
   Startup: String;
 begin
   if CurStep <> ssPostInstall then exit;
@@ -189,6 +274,9 @@ begin
   if FirstInstall then
     if WizardIsTaskSelected('startup') then Startup := 'on' else Startup := 'off';
   Exec(ExpandConstant('{app}\Sideplay.exe'), '--installed ' + Startup, '', SW_HIDE, ewWaitUntilTerminated, Code);
+  if WizardIsTaskSelected('oldcopy') then
+    for I := 0 to OldCopies.Count - 1 do
+      if not DeleteFile(OldCopies[I]) then Log('An old copy could not be deleted.');
 end;
 
 // After the user confirmed and before any file is deleted: closes Sideplay and removes its call setup and settings.

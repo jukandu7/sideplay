@@ -496,7 +496,31 @@ namespace Sideplay
                 Require(receiver.State == Phase.Idle, "music disconnects");
                 panel.Exit();
             }
-            Console.WriteLine("Simulated music with failing calls passed.");
+            var phone = new FakePhone();
+            var second = Program.LoadWindow();
+            var music = new Receiver(b => ui.InvokeAsync(b), id => new Music(), (time, token) => Task.CompletedTask);
+            using (var panel = new PanelController(second, false, music, callSetup: new FakeSetup(), openCalls: id => Task.FromResult<ICallPhone>(phone)))
+            {
+                bool here = false;
+                panel.CallHere = now => here = now;
+                async Task Wait(bool wanted, string label)
+                {
+                    for (int i = 0; here != wanted && i < 1000; i++) await Task.Delay(10);
+                    Require(here == wanted, label);
+                }
+                panel.ShowSources(new[] { new PlaybackSource("a", "Phone") });
+                music.Connect("a");
+                await Until(() => phone.Reads > 0, "calls are watched");
+                phone.Now = Call("on phone");
+                await Task.Delay(300);
+                Require(!here, "a call on the phone doesn't hold up the setup");
+                phone.Now = Call("here", here: true);
+                await Wait(true, "the setup hears of a call on this PC");
+                phone.Now = new CallInfo[0];
+                await Wait(false, "and of its end");
+                panel.Exit();
+            }
+            Console.WriteLine("Simulated music with failing calls and the call signal for the setup passed.");
         }
     }
 }

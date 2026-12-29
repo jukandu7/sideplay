@@ -101,11 +101,11 @@ Sideplay makes no recordings. It remembers the last phone you used, only on this
 
 Use Windows 10 (build 19041 or later) or Windows 11 on an x64 PC with Bluetooth and .NET Framework 4.8. Phone calls need Windows 11. Your phone must support Bluetooth media audio (A2DP).
 
-When a new version is out, Sideplay shows a button. Click it to download the new setup file in your browser, then open the file. The setup closes Sideplay first, so finish your call before you start. Your phone, settings and call setup stay.
+When a new version is out, Sideplay shows a button. Click it to download the new setup file in your browser, then open the file. The setup closes Sideplay first. From version 1.5.1 on, it warns you first if a call is playing on this PC. Your phone, settings and call setup stay.
 
 To uninstall, open **Settings > Apps > Installed apps** in Windows. This also removes call setup and Sideplay’s settings.
 
-If you used a loose **Sideplay.exe** before, right-click its icon near the clock and choose **Exit Sideplay** before you run the setup. Afterwards, pin the installed Sideplay to your taskbar again and delete the old file.
+If you used a loose **Sideplay.exe** before, right-click its icon near the clock and choose **Exit Sideplay** before you run the setup. If the old file starts with Windows or is pinned to your taskbar, the setup offers to delete it. Otherwise delete it yourself. Afterwards, unpin the old Sideplay and pin the installed one.
 
 The app is unsigned, so Windows may show **Windows protected your PC** when you open the setup. If you downloaded it from this page, click **More info**, then **Run anyway**. If Windows Security says it found a threat, leave the file blocked and [report it](https://github.com/jukandu7/sideplay/issues). To verify the download, compare the SHA-256 hash of **Sideplay-Setup.exe** with the checksum on the [release page](https://github.com/jukandu7/sideplay/releases/latest).
 

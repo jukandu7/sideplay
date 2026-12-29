@@ -12,6 +12,8 @@ namespace Sideplay
         internal const string UninstallArgument = "--uninstall", InstalledArgument = "--installed";
         internal const int StillOpen = 1, Partly = 2;
         internal const string ExitName = @"Local\Sideplay.Exit.209C7FF8";
+        // Set while a call plays on this PC, so the setup file can warn before it closes Sideplay.
+        internal const string CallName = @"Local\Sideplay.Call.209C7FF8";
 
         // Asks the running copy to exit and waits for it. False when it still runs.
         // Versions before 1.5.0 don't listen, so the user has to close those.

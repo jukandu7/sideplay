@@ -45,6 +45,7 @@ namespace Sideplay
         private static readonly PlaybackSource PairRow = new PlaybackSource(null, "Pair a device", "Pair");
         internal Func<bool> ConfirmSwitch, OnCall;
         internal Action OpenPairing, OpenUpdate;
+        internal Action<bool> CallHere;
         private readonly Button update;
         private readonly System.Windows.Threading.DispatcherTimer updateCheck =
             new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromDays(1) };
@@ -444,6 +445,7 @@ namespace Sideplay
             // Nobody talking on a call is no fault.
             bool call = connected && link?.State == CallState.Here;
             wave.SetCall(call ? receiver.Source : null);
+            CallHere?.Invoke(link?.State == CallState.Here);
             bool silent = connected && !call && wave.State == SignalState.Silent;
             bool receiving = connected && wave.State == SignalState.Receiving;
             bool empty = Empty, searching = scanning && idle && empty;
