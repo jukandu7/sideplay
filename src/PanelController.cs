@@ -79,12 +79,14 @@ namespace Sideplay
             startup = startupSetting ?? new StartupSetting();
             startWithWindows = Get<CheckBox>("StartWithWindows");
             RefreshStartup();
+            StartTimes.App.Step("startup setting");
             startWithWindows.Click += ChangeStartup;
             receiver = playbackReceiver ?? new Receiver(Post, id => new Playback(id));
             // Without the package identity Windows refuses call access, so nothing is tried.
             if (openCalls != null) link = new CallLink(Post, openCalls);
             else if (CallSetup.HasIdentity()) link = new CallLink(Post, CallPhone.Open, CallPhone.Sweep);
             calls = new CallPanel(window, Paint, setup: callSetup, link: link, reopen: () => Leave(AfterExit.Reopen), remove: RemoveCalls, trouble: callProblem);
+            StartTimes.App.Step("call panel");
             guard = new SoundGuard(() => calls.Active || link?.AnyCall == true);
             wave.SignalChanged += Paint;
             linkCheck.Tick += (s, e) => receiver.VerifyLink();
@@ -120,10 +122,12 @@ namespace Sideplay
                 if (window.IsLoaded && (refreshAfterPairing || Empty)) await Scan();
             };
             MediaDevice.DefaultAudioRenderDeviceChanged += OutputChanged;
+            StartTimes.App.Step("watching the output");
             if (phoneFinder != null)
             {
                 finder.Changed = () => Post(() => _ = Scan());
                 finder.Watch();
+                StartTimes.App.Step("watching for phones");
             }
 
             update = Get<Button>("Update");

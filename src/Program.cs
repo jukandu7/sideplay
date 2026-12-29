@@ -140,12 +140,17 @@ namespace Sideplay
                     // A launch meanwhile finds the event above and opens this copy when it is ready.
                     string problem = removing ? CallRemoval.Finish(args) : null;
                     var app = new Application();
+                    StartTimes.App.Step("before the window");
                     var window = LoadWindow();
                     if (CallSetup.HasIdentity()) TaskbarPin.Attach(window);
+                    StartTimes.App.Step("window");
                     bool connectOnce = !startInTray && Array.Exists(args, arg => arg == "--connect");
                     using (var panel = new PanelController(window, connectOnce: connectOnce, callProblem: problem, memory: new LastSession(), phoneFinder: new PhoneFinder(),
                         updates: new Updates(Assembly.GetExecutingAssembly().GetName().Version)))
                     {
+                        StartTimes.App.Step("panel");
+                        window.Dispatcher.InvokeAsync(() => { if (StartTimes.App.Finish() is string line) CallLog.Write(line); },
+                            System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                         var registration = ThreadPool.RegisterWaitForSingleObject(show,
                             (state, timeout) => window.Dispatcher.InvokeAsync(panel.Restore), null, -1, false);
                         // The setup file closes Sideplay this way before it replaces the program.

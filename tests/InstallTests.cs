@@ -17,6 +17,13 @@ namespace Sideplay
         {
             CheckClose();
             CheckClean();
+            var times = new StartTimes();
+            times.Step("a", TimeSpan.FromSeconds(.1));
+            times.Step("b", TimeSpan.FromSeconds(8.1));
+            Require(times.Finish(TimeSpan.FromSeconds(8.2)) == "slow start, 8.2 s: b 8.0 s" && times.Finish(TimeSpan.FromSeconds(9)) == null, "a slow step is noted once");
+            var quick = new StartTimes();
+            quick.Step("a", TimeSpan.FromSeconds(.2));
+            Require(quick.Finish(TimeSpan.FromSeconds(.4)) == null, "a quick start is not noted");
             await CheckUpdates();
             Console.WriteLine("Simulated closing for setup, uninstall clean-up and update button passed.");
         }

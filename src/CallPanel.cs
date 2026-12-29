@@ -78,7 +78,9 @@ namespace Sideplay
             test = new MicTest(window, details, openMic, play: playMic) { Shown = LockMics };
             Paint();
             if (trouble != null) Toggle();
+            StartTimes.App.Step("call state");
             MediaDevice.DefaultAudioCaptureDeviceChanged += InputChanged;
+            StartTimes.App.Step("watching the mic");
             timer = new DispatcherTimer { Interval = interval ?? TimeSpan.FromSeconds(2) };
             timer.Tick += async (s, e) => await Check();
             timer.Start();
