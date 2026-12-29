@@ -107,7 +107,7 @@ To uninstall, open **Settings > Apps > Installed apps** in Windows. This also re
 
 If you used a loose **Sideplay.exe** before, right-click its icon near the clock and choose **Exit Sideplay** before you run the setup. Afterwards, pin the installed Sideplay to your taskbar again and delete the old file.
 
-The app is unsigned. To verify the download, compare the SHA-256 hash of **Sideplay-Setup.exe** with the checksum on the [release page](https://github.com/jukandu7/sideplay/releases/latest).
+The app is unsigned, so Windows may show **Windows protected your PC** when you open the setup. If you downloaded it from this page, click **More info**, then **Run anyway**. If Windows Security says it found a threat, leave the file blocked and [report it](https://github.com/jukandu7/sideplay/issues). To verify the download, compare the SHA-256 hash of **Sideplay-Setup.exe** with the checksum on the [release page](https://github.com/jukandu7/sideplay/releases/latest).
 
 </details>
 
