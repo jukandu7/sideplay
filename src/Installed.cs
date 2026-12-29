@@ -60,9 +60,9 @@ namespace Sideplay
         internal static bool Shared(string folder, params string[] used) =>
             Array.Exists(used, other => !string.IsNullOrEmpty(other) && !CallSetup.SameFolder(other, folder));
 
-        // Another copy's startup entry stays. Without settings to remove, the log stays too.
+        // Also removes an entry that is turned off in Windows. Another copy's entry stays. Without settings to remove, the log stays too.
         internal static bool Clean(StartupSetting startup, string settings, string logs) =>
-            Try(() => { if (startup.Enabled) startup.Enabled = false; }) &
+            Try(() => startup.Enabled = false) &
             (settings == null ||
              Try(() => Registry.CurrentUser.DeleteSubKeyTree(settings, false)) &
              Try(() => { if (Directory.Exists(logs)) Directory.Delete(logs, true); }));
