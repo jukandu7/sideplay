@@ -8,7 +8,7 @@ Your phone needs no app.
 
 ## First use
 
-1. Open **Sideplay-Setup.exe** and click through the setup. Sideplay is then in your Start menu.
+1. Open **Sideplay-Setup.exe** and click through the setup. You choose there if you want a desktop shortcut and if Sideplay starts with Windows.
 2. Select your phone. If it isn’t paired yet, open the phone list, click **Pair a device** and pair it in Windows. It then appears in Sideplay by itself.
 3. Click **Connect** and play something on your phone.
 

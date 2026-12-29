@@ -56,6 +56,13 @@ namespace Sideplay
                 startup.Enabled = false;
                 startup.TakeOver();
                 Require(!startup.Enabled && startup.EntryFolder == null, "no entry stays no entry");
+                foreach (bool on in new[] { true, false })
+                {
+                    foreign.Enabled = true;
+                    Require(Installed.SetStartup(startup, on ? "on" : "off") == 0 && startup.Enabled == on && startup.EntryFolder == (on ? @"C:\Sample Apps" : null),
+                        "the choice in the setup");
+                    Require(Installed.SetStartup(startup, "keep") == 0 && startup.Enabled == on, "an update keeps it");
+                }
                 Registry.CurrentUser.CreateSubKey(settings).Dispose();
                 Directory.CreateDirectory(logs);
                 Require(Installed.Clean(startup, null, logs) && Directory.Exists(logs), "shared settings and log stay");

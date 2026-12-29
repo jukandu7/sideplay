@@ -35,8 +35,13 @@ namespace Sideplay
             return true;
         }
 
-        // Start with Windows follows from a loose copy to the installed one.
-        internal static int TakeOver() => Try(() => new StartupSetting().TakeOver()) ? 0 : Partly;
+        // Start with Windows as chosen in the setup. An entry of a loose copy moves to this one first.
+        internal static int SetStartup(StartupSetting startup, string choice) => Try(() =>
+        {
+            startup.TakeOver();
+            if (choice == "on") startup.Enabled = true;
+            else if (choice == "off") startup.Enabled = false;
+        }) ? 0 : Partly;
 
         // Removes what belongs to this copy. A loose copy in another folder keeps its call setup,
         // startup entry and settings.

@@ -16,6 +16,7 @@ PrivilegesRequired=lowest
 DefaultDirName={localappdata}\Programs\Sideplay
 DisableDirPage=yes
 DisableProgramGroupPage=yes
+DisableReadyPage=yes
 MinVersion=10.0.19041
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -28,11 +29,23 @@ SetupIconFile=src\Sideplay.ico
 UninstallDisplayIcon={app}\Sideplay.exe
 WizardStyle=modern
 
+; Windows remembers the shortcut choices for the next setup. Start with Windows is only asked
+; the first time. After that the checkbox in Sideplay decides.
+[Tasks]
+Name: "desktop"; Description: "Add a desktop shortcut"
+Name: "startmenu"; Description: "Add to the Start menu"
+Name: "startup"; Description: "Start with Windows"; Check: IsFirstInstall
+
+[InstallDelete]
+Type: files; Name: "{autodesktop}\Sideplay.lnk"; Tasks: not desktop
+Type: files; Name: "{autoprograms}\Sideplay.lnk"; Tasks: not startmenu
+
 [Files]
 Source: "bin\Sideplay.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Sideplay"; Filename: "{app}\Sideplay.exe"
+Name: "{autodesktop}\Sideplay"; Filename: "{app}\Sideplay.exe"; Tasks: desktop
+Name: "{autoprograms}\Sideplay"; Filename: "{app}\Sideplay.exe"; Tasks: startmenu
 
 [Run]
 Filename: "{app}\Sideplay.exe"; Description: "Open Sideplay"; Flags: nowait postinstall
@@ -41,6 +54,21 @@ Filename: "{app}\Sideplay.exe"; Description: "Open Sideplay"; Flags: nowait post
 const
   ShowName = 'Local\Sideplay.Show.209C7FF8';
   ExitName = 'Local\Sideplay.Exit.209C7FF8';
+
+var
+  FirstInstall: Boolean;
+
+function InitializeSetup(): Boolean;
+begin
+  // Noted before anything is copied. The folder is the same as DefaultDirName.
+  FirstInstall := not FileExists(ExpandConstant('{localappdata}\Programs\Sideplay\Sideplay.exe'));
+  Result := True;
+end;
+
+function IsFirstInstall(): Boolean;
+begin
+  Result := FirstInstall;
+end;
 
 function OpenEvent(Access: Cardinal; Inherit: Integer; Name: String): THandle;
   external 'OpenEventW@kernel32.dll stdcall';
@@ -83,13 +111,17 @@ begin
     Result := 'Sideplay is still open. Right-click its icon near the clock, choose Exit Sideplay, then run this setup again.';
 end;
 
-// Moves Start with Windows from a loose copy to this one.
+// First time: sets Start with Windows as chosen. Later: keeps what Sideplay's own checkbox says.
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Code: Integer;
+  Startup: String;
 begin
-  if CurStep = ssPostInstall then
-    Exec(ExpandConstant('{app}\Sideplay.exe'), '--installed', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  if CurStep <> ssPostInstall then exit;
+  Startup := 'keep';
+  if FirstInstall then
+    if WizardIsTaskSelected('startup') then Startup := 'on' else Startup := 'off';
+  Exec(ExpandConstant('{app}\Sideplay.exe'), '--installed ' + Startup, '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
 // After the user confirmed and before any file is deleted: closes Sideplay and removes its call setup and settings.
