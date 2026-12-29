@@ -44,7 +44,7 @@ FinishedHeadingLabel=Sideplay is installed
 Name: "desktop"; Description: "Add a desktop shortcut"
 Name: "startmenu"; Description: "Add to the Start menu"
 Name: "startup"; Description: "Start with Windows"; Check: IsFirstInstall
-Name: "oldcopy"; Description: "{code:OldCopyText}"; Check: HasOldCopy
+Name: "oldcopy"; Description: "{code:OldCopyText}"; Check: HasOldCopy; Flags: unchecked
 
 [InstallDelete]
 Type: files; Name: "{autodesktop}\Sideplay.lnk"; Tasks: not desktop
@@ -70,11 +70,20 @@ var
   FirstInstall, OldPin, OldLeft: Boolean;
   OldCopies: TStringList;
 
+// Short names too, because Windows can spell one path in two ways.
+function IsInstalledCopy(Path: String): Boolean;
+var
+  Installed: String;
+begin
+  Installed := ExpandConstant('{localappdata}\Programs\Sideplay\Sideplay.exe');
+  Result := (CompareText(Path, Installed) = 0) or (CompareText(GetShortName(Path), GetShortName(Installed)) = 0);
+end;
+
 // Notes a loose copy from before the setup existed. Only a Sideplay.exe that Windows starts or that is pinned counts.
 function AddOldCopy(Path: String): Boolean;
 begin
   Result := (CompareText(ExtractFileName(Path), 'Sideplay.exe') = 0) and
-    (CompareText(Path, ExpandConstant('{localappdata}\Programs\Sideplay\Sideplay.exe')) <> 0) and FileExists(Path);
+    FileExists(Path) and not IsInstalledCopy(Path);
   if Result and (OldCopies.IndexOf(Path) < 0) then OldCopies.Add(Path);
 end;
 
@@ -118,7 +127,12 @@ end;
 function OldCopyText(Param: String): String;
 begin
   if OldCopies.Count = 1 then
-    Result := 'Delete the old Sideplay.exe in ' + ExtractFileName(ExtractFileDir(OldCopies[0]))
+  begin
+    Result := ExtractFileName(ExtractFileDir(OldCopies[0]));
+    if Result = '' then Result := ExtractFileDrive(OldCopies[0]);
+    if Length(Result) > 24 then Result := Copy(Result, 1, 22) + '...';
+    Result := 'Delete the old Sideplay.exe in ' + Result;
+  end
   else
     Result := 'Delete ' + IntToStr(OldCopies.Count) + ' old copies of Sideplay.exe';
 end;
@@ -179,6 +193,8 @@ begin
   with WizardForm do
     if CurPageID = wpSelectTasks then
     begin
+      // Deleting is asked anew each time, also when it was chosen before.
+      WizardSelectTasks('!oldcopy');
       NextButton.Caption := 'Install';
       if not FirstInstall then
       begin
@@ -293,7 +309,7 @@ begin
   // The old copy only goes when the user saw the choice and the new one works.
   if WizardSilent() or not WizardIsTaskSelected('oldcopy') then exit;
   for I := 0 to OldCopies.Count - 1 do
-    if not Done or not FileExists(ExpandConstant('{app}\Sideplay.exe')) or not DeleteFile(OldCopies[I]) then OldLeft := True;
+    if not Done or not FileExists(ExpandConstant('{app}\Sideplay.exe')) or IsInstalledCopy(OldCopies[I]) or not DeleteFile(OldCopies[I]) then OldLeft := True;
 end;
 
 // After the user confirmed and before any file is deleted: closes Sideplay and removes its call setup and settings.
