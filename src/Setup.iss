@@ -38,14 +38,48 @@ Name: "{autoprograms}\Sideplay"; Filename: "{app}\Sideplay.exe"
 Filename: "{app}\Sideplay.exe"; Description: "Open Sideplay"; Flags: nowait postinstall
 
 [Code]
+const
+  ShowName = 'Local\Sideplay.Show.209C7FF8';
+  ExitName = 'Local\Sideplay.Exit.209C7FF8';
+
+function OpenEvent(Access: Cardinal; Inherit: Integer; Name: String): THandle;
+  external 'OpenEventW@kernel32.dll stdcall';
+function SetEvent(Handle: THandle): Integer;
+  external 'SetEvent@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): Integer;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+// A running Sideplay holds the first event and exits on the second. The names are the same in Program.cs and Installed.cs.
+function IsRunning(): Boolean;
+var
+  Handle: THandle;
+begin
+  Handle := OpenEvent($100000, 0, ShowName);
+  Result := Handle <> 0;
+  if Result then CloseHandle(Handle);
+end;
+
 // Closes a running Sideplay so its file can be replaced. Versions before 1.5.0 can't be asked.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  Code: Integer;
+  Handle: THandle;
+  Looks: Integer;
 begin
   Result := '';
-  ExtractTemporaryFile('Sideplay.exe');
-  if not Exec(ExpandConstant('{tmp}\Sideplay.exe'), '--close', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+  if not IsRunning() then exit;
+  Handle := OpenEvent($0002, 0, ExitName);
+  if Handle <> 0 then
+  begin
+    SetEvent(Handle);
+    CloseHandle(Handle);
+    Looks := 0;
+    while IsRunning() and (Looks < 120) do
+    begin
+      Sleep(100);
+      Looks := Looks + 1;
+    end;
+  end;
+  if IsRunning() then
     Result := 'Sideplay is still open. Right-click its icon near the clock, choose Exit Sideplay, then run this setup again.';
 end;
 

@@ -89,8 +89,6 @@ namespace Sideplay
                 return 0;
             }
             if (args.Length == 2 && args[0] == CallSetup.InstallArgument) return CallSetup.InstallElevated(args[1]);
-            if (args.Length == 1 && args[0] == Installed.CloseArgument)
-                return Installed.Close(ShowName, Installed.ExitName, TimeSpan.FromSeconds(12)) ? 0 : 1;
             if (args.Length == 1 && args[0] == Installed.InstalledArgument) return Installed.TakeOver();
             if (args.Length == 1 && args[0] == Installed.UninstallArgument) return Installed.Uninstall(ShowName);
             bool removing = args.Length >= 2 && args[0] == CallRemoval.Argument;

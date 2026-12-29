@@ -9,7 +9,7 @@ namespace Sideplay
     // What the setup file asks of Sideplay. These commands run without a window.
     internal static class Installed
     {
-        internal const string CloseArgument = "--close", UninstallArgument = "--uninstall", InstalledArgument = "--installed";
+        internal const string UninstallArgument = "--uninstall", InstalledArgument = "--installed";
         internal const int StillOpen = 1, Partly = 2;
         internal const string ExitName = @"Local\Sideplay.Exit.209C7FF8";
 
@@ -47,7 +47,8 @@ namespace Sideplay
             var startup = new StartupSetting();
             string calls = null, starts = null;
             bool clean = Try(() => calls = CallSetup.PackageFolder()) & Try(() => starts = startup.EntryFolder);
-            if (CallSetup.SameFolder(calls, folder))
+            // Call setup that points to a deleted copy is of no use to anyone.
+            if (calls != null && !Shared(folder, calls))
                 clean &= Try(() =>
                 {
                     if (!Task.Run(CallSetup.RemoveAll).Wait(TimeSpan.FromSeconds(30))) throw new TimeoutException();
@@ -56,9 +57,10 @@ namespace Sideplay
             return clean ? 0 : Partly;
         }
 
-        // True when another copy still uses the settings and the log.
+        // True when another copy still uses the settings and the log. A copy without its program is gone.
         internal static bool Shared(string folder, params string[] used) =>
-            Array.Exists(used, other => !string.IsNullOrEmpty(other) && !CallSetup.SameFolder(other, folder));
+            Array.Exists(used, other => !string.IsNullOrEmpty(other) && !CallSetup.SameFolder(other, folder) &&
+                File.Exists(Path.Combine(other, "Sideplay.exe")));
 
         // Also removes an entry that is turned off in Windows. Another copy's entry stays. Without settings to remove, the log stays too.
         internal static bool Clean(StartupSetting startup, string settings, string logs) =>

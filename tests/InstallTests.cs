@@ -61,8 +61,12 @@ namespace Sideplay
                 Require(Installed.Clean(startup, null, logs) && Directory.Exists(logs), "shared settings and log stay");
                 using (var left = Registry.CurrentUser.OpenSubKey(settings)) Require(left != null, "shared settings stay");
                 const string here = @"C:\Installed";
+                string loose = Path.Combine(logs, "Loose");
+                Directory.CreateDirectory(loose);
                 Require(!Installed.Shared(here, null, null) && !Installed.Shared(here, here + "\\", here) &&
-                    Installed.Shared(here, @"C:\Loose", null) && Installed.Shared(here, here, @"C:\Loose"), "another copy is noticed");
+                    !Installed.Shared(here, loose, null), "a deleted copy doesn't count");
+                File.WriteAllText(Path.Combine(loose, "Sideplay.exe"), "sample");
+                Require(Installed.Shared(here, loose, null) && Installed.Shared(here, here, loose), "another copy is noticed");
             }
             finally
             {
