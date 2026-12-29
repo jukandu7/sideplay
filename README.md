@@ -2,13 +2,13 @@
 
 Hear your iPhone or Android phone and your PC audio through the same headphones or audio output device.
 
-**[Download Sideplay.exe for Windows](https://github.com/jukandu7/sideplay/releases/latest/download/Sideplay.exe)**
+**[Download Sideplay for Windows](https://github.com/jukandu7/sideplay/releases/latest/download/Sideplay-Setup.exe)**
 
-You only need **Sideplay.exe**. There’s no installer or phone app.
+Your phone needs no app.
 
 ## First use
 
-1. Double-click **Sideplay.exe** on your PC.
+1. Open **Sideplay-Setup.exe** and click through the setup. Sideplay is then in your Start menu.
 2. Select your phone. If it isn’t paired yet, open the phone list, click **Pair a device** and pair it in Windows. It then appears in Sideplay by itself.
 3. Click **Connect** and play something on your phone.
 
@@ -27,7 +27,7 @@ Yes, on Windows 11. Regular calls, FaceTime calls and TikTok calls from an iPhon
 2. In Sideplay, expand **Call audio** and click **Set up calls**. Approve the Windows prompt, which needs an administrator account. Sideplay then reopens.
 3. Connect your phone. When **Ready for calls** appears, Sideplay asks Windows to play each call on your PC, a few times if needed. If a call stays on your phone after about ten seconds, choose your PC in the phone’s audio list. If you move a call back to your phone, Sideplay leaves it there.
 
-- Setup installs a small Windows package that points to the folder with **Sideplay.exe**. If you move the file, click **Set up calls** again. App updates in the same folder don’t need it.
+- Call setup installs a small Windows package that points to the folder with Sideplay. Updates don’t need it again. If you used a loose **Sideplay.exe** before, click **Set up calls** once more after installing.
 - **The call package is unsigned.** Microsoft intends unsigned packages for testing, so treat call support as experimental.
 - To undo setup, click **Remove call setup** under **Call audio**. Sideplay closes and reopens, and music still works. Setting up calls again needs the Windows prompt.
 - Calls from Android phones haven’t been tested.
@@ -92,7 +92,7 @@ If you reconnect manually, Sideplay waits up to two seconds for Windows to relea
 
 The wave follows your phone’s real audio level. Louder sound makes it taller. New sound starts beside the phone and travels to the headphones in about two seconds. A still row of dots means silence. If the reading stays exactly the same for eight seconds, the wave settles. Sideplay checks for a fresh meter if the reading freezes or falls silent. Metering pauses when the window is minimized or hidden. Sideplay still checks the Bluetooth connection every five seconds.
 
-Sideplay makes no recordings. It remembers the last phone you used, only on this PC, so it can reconnect. It also keeps a short list of recent connection steps in `%LOCALAPPDATA%\Sideplay\steps.log` for troubleshooting, with the Windows build and error codes but without names, phone numbers or addresses. Windows handles pairing and playback.
+Sideplay makes no recordings. It remembers the last phone you used, only on this PC, so it can reconnect. It also keeps a short list of recent connection steps in `%LOCALAPPDATA%\Sideplay\steps.log` for troubleshooting, with the Windows build and error codes but without names, phone numbers or addresses. Once a day while it runs, Sideplay asks GitHub for the newest version number. It sends nothing about you, your phone or your PC. Windows handles pairing and playback.
 
 </details>
 
@@ -101,9 +101,13 @@ Sideplay makes no recordings. It remembers the last phone you used, only on this
 
 Use Windows 10 (build 19041 or later) or Windows 11 on an x64 PC with Bluetooth and .NET Framework 4.8. Phone calls need Windows 11. Your phone must support Bluetooth media audio (A2DP).
 
-To update, choose **Exit Sideplay** from the tray menu, replace the old **Sideplay.exe** with the new one and open it again.
+When a new version is out, Sideplay shows a button. Click it to download the new setup file in your browser, then open the file. The setup closes Sideplay first, so finish your call before you start. Your phone, settings and call setup stay.
 
-The app is unsigned. To verify the download, compare the SHA-256 hash of **Sideplay.exe** with the checksum on the [release page](https://github.com/jukandu7/sideplay/releases/latest).
+To uninstall, open **Settings > Apps > Installed apps** in Windows. This also removes call setup and Sideplay’s settings.
+
+If you used a loose **Sideplay.exe** before, pin the installed Sideplay to your taskbar again and delete the old file.
+
+The app is unsigned. To verify the download, compare the SHA-256 hash of **Sideplay-Setup.exe** with the checksum on the [release page](https://github.com/jukandu7/sideplay/releases/latest).
 
 </details>
 
@@ -123,8 +127,9 @@ The x64 executable targets Windows 10 build 19041 or later with .NET Framework 4
 ```powershell
 .\build.ps1
 .\build.ps1 -Check
+.\build.ps1 -Setup
 ```
 
-The first command produces a standalone `bin\Sideplay.exe`. The check simulates Android and iPhone selection, switching, late or missing phones, reconnection, tray behavior, taskbar grouping, call setup, call handling and the mic test. It also reads the real paired playback sources, default output, microphone list and Windows call state, sets the default microphone to the one already in use, and renders the panel offscreen to `obj\preview.png` and sample waves to `obj\waves.png`. It never opens a Bluetooth playback connection or a microphone, installs the call package, registers for calls or asks for administrator rights. The local preview can contain your device names. Both output folders are ignored by Git.
+The first command produces `bin\Sideplay.exe`. The last one also makes `bin\Sideplay-Setup.exe` and needs [Inno Setup 6](https://jrsoftware.org/isinfo.php). The check simulates Android and iPhone selection, switching, late or missing phones, reconnection, tray behavior, taskbar grouping, call setup, call handling and the mic test. It also reads the real paired playback sources, default output, microphone list and Windows call state, sets the default microphone to the one already in use, and renders the panel offscreen to `obj\preview.png` and sample waves to `obj\waves.png`. It never opens a Bluetooth playback connection or a microphone, installs the call package, registers for calls or asks for administrator rights. The local preview can contain your device names. Both output folders are ignored by Git.
 
 </details>

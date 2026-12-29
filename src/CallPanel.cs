@@ -83,7 +83,8 @@ namespace Sideplay
             timer.Tick += async (s, e) => await Check();
             timer.Start();
             NoteMic("default mic at start");
-            _ = RefreshMics();
+            // Once the window's own thread is ready, so the list comes back to it.
+            window.Dispatcher.InvokeAsync(RefreshMics);
         }
 
         // Writes the default mic to the step log, off the UI thread and only when it is news.
