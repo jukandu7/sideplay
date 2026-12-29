@@ -11,7 +11,7 @@ using System.Windows.Markup;
 
 [assembly: AssemblyTitle("Sideplay")]
 [assembly: AssemblyDescription("Bluetooth audio receiver")]
-[assembly: AssemblyVersion("1.4.22.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
 
 namespace Sideplay
 {
@@ -89,6 +89,9 @@ namespace Sideplay
                 return 0;
             }
             if (args.Length == 2 && args[0] == CallSetup.InstallArgument) return CallSetup.InstallElevated(args[1]);
+            if (args.Length == 1 && args[0] == Installed.CloseArgument)
+                return Installed.Close(ShowName, Installed.ExitName, TimeSpan.FromSeconds(12)) ? 0 : 1;
+            if (args.Length == 1 && args[0] == Installed.UninstallArgument) return Installed.Uninstall(ShowName);
             bool removing = args.Length >= 2 && args[0] == CallRemoval.Argument;
             if (!removing && ShowRunning(args)) return 0;
             // Calls need the identity from the package entry. Without it, music works as usual.
@@ -126,6 +129,7 @@ namespace Sideplay
             bool startInTray = Array.Exists(args, arg => arg == StartupSetting.TrayArgument);
             using (var show = new EventWaitHandle(false, EventResetMode.AutoReset,
                         ShowName, out bool first))
+            using (var exit = new EventWaitHandle(false, EventResetMode.AutoReset, Installed.ExitName))
             {
                 if (!first && !removing)
                 {
@@ -140,10 +144,14 @@ namespace Sideplay
                     var window = LoadWindow();
                     if (CallSetup.HasIdentity()) TaskbarPin.Attach(window);
                     bool connectOnce = !startInTray && Array.Exists(args, arg => arg == "--connect");
-                    using (var panel = new PanelController(window, connectOnce: connectOnce, callProblem: problem, memory: new LastSession(), phoneFinder: new PhoneFinder()))
+                    using (var panel = new PanelController(window, connectOnce: connectOnce, callProblem: problem, memory: new LastSession(), phoneFinder: new PhoneFinder(),
+                        updates: new Updates(Assembly.GetExecutingAssembly().GetName().Version)))
                     {
                         var registration = ThreadPool.RegisterWaitForSingleObject(show,
                             (state, timeout) => window.Dispatcher.InvokeAsync(panel.Restore), null, -1, false);
+                        // The setup file closes Sideplay this way before it replaces the program.
+                        var leaving = ThreadPool.RegisterWaitForSingleObject(exit,
+                            (state, timeout) => window.Dispatcher.InvokeAsync(panel.Exit), null, -1, true);
                         try
                         {
                             if (startInTray)
@@ -154,7 +162,7 @@ namespace Sideplay
                             }
                             else app.Run(window);
                         }
-                        finally { registration.Unregister(null); }
+                        finally { registration.Unregister(null); leaving.Unregister(null); }
                         next = panel.Next;
                         wasConnected = panel.WasConnected;
                         // Stay findable until the next copy has taken over.

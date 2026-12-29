@@ -215,6 +215,8 @@
       </Button>
       <Button Name="Action" IsDefault="True" IsEnabled="False" Margin="0,22,0,9" Height="48"
               Background="{StaticResource Mint}" Foreground="#0C262C" FontSize="16" Content="Connect"/>
+      <Button Name="Update" Visibility="Collapsed" Margin="0,0,0,9" Height="38" Background="#212838"
+              ToolTip="Downloads the setup file in your browser. Open it to update."/>
       <CheckBox Name="StartWithWindows" Margin="0,5,0,1" HorizontalAlignment="Left" Foreground="#D8DEED" Cursor="Hand" FontSize="13"
                 VerticalContentAlignment="Center" Content="Start with Windows"/>
       <Border Margin="0,14,0,0" Background="#1A202E" CornerRadius="10">

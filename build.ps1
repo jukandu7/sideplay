@@ -1,4 +1,4 @@
-param([switch]$Check)
+param([switch]$Check, [switch]$Setup)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $programs = ${env:ProgramFiles(x86)}
@@ -42,3 +42,12 @@ if ($Check) {
 & $compiler @options /target:winexe /out:bin\Sideplay.exe src\*.cs
 if ($LASTEXITCODE) { throw 'Sideplay build failed.' }
 Write-Host "Built $PSScriptRoot\bin\Sideplay.exe"
+if ($Setup) {
+    $inno = "$programs\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe" |
+        Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (!$inno) { throw 'Install Inno Setup 6 to make the setup file.' }
+    $version = [Reflection.AssemblyName]::GetAssemblyName("$PSScriptRoot\bin\Sideplay.exe").Version.ToString(3)
+    & $inno /Qp "/DVersion=$version" src\Setup.iss
+    if ($LASTEXITCODE) { throw 'Making the setup file failed.' }
+    Write-Host "Built $PSScriptRoot\bin\Sideplay-Setup.exe"
+}

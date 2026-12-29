@@ -25,6 +25,7 @@ namespace Sideplay
                     CheckStartup();
                     CheckReconnectPreference();
                     PinTests.Run();
+                    await InstallTests.Run();
                     await ReceiverTests.Run();
                     await FinderTests.Run();
                     await CallTests.Run();

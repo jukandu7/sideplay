@@ -44,7 +44,10 @@ namespace Sideplay
         private readonly ObservableCollection<PlaybackSource> rows = new ObservableCollection<PlaybackSource>();
         private static readonly PlaybackSource PairRow = new PlaybackSource(null, "Pair a device", "Pair");
         internal Func<bool> ConfirmSwitch, OnCall;
-        internal Action OpenPairing;
+        internal Action OpenPairing, OpenUpdate;
+        private readonly Button update;
+        private readonly System.Windows.Threading.DispatcherTimer updateCheck =
+            new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromDays(1) };
         private NoPhone reason;
         private string lastOutcome;
         private readonly System.Drawing.Icon icon;
@@ -64,7 +67,7 @@ namespace Sideplay
                                StartupSetting startupSetting = null,
                                bool connectOnce = false, CallSetup callSetup = null,
                                Func<string, Task<ICallPhone>> openCalls = null,
-                               string callProblem = null, LastSession memory = null, PhoneFinder phoneFinder = null)
+                               string callProblem = null, LastSession memory = null, PhoneFinder phoneFinder = null, Updates updates = null)
         {
             this.window = window;
             this.memory = memory;
@@ -123,6 +126,16 @@ namespace Sideplay
                 finder.Watch();
             }
 
+            update = Get<Button>("Update");
+            update.Click += (s, e) => OpenUpdate();
+            OpenUpdate = () => Launch(Updates.Download);
+            if (updates != null)
+            {
+                updateCheck.Tick += (s, e) => _ = CheckUpdate(updates);
+                updateCheck.Start();
+                _ = CheckUpdate(updates);
+            }
+
             if (!enableTray) return;
             icon = System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location);
             var menu = new Forms.ContextMenuStrip();
@@ -133,6 +146,15 @@ namespace Sideplay
             menu.Items.Add("Exit Sideplay", null, (s, e) => Post(Exit));
             tray = new Forms.NotifyIcon { Icon = icon, Text = "Sideplay", ContextMenuStrip = menu, Visible = true };
             tray.MouseClick += (s, e) => { if (e.Button == Forms.MouseButtons.Left) Post(Restore); };
+        }
+
+        internal async Task CheckUpdate(Updates updates)
+        {
+            var newer = await updates.Newer();
+            if (disposed || newer == null) return;
+            update.Content = "Get Sideplay " + newer;
+            update.Visibility = Visibility.Visible;
+            updateCheck.Stop();
         }
 
         private void RefreshStartup()
@@ -463,6 +485,7 @@ namespace Sideplay
             calls.Dispose();
             link?.Dispose();
             linkCheck.Stop();
+            updateCheck.Stop();
             rescan.Stop();
             finder.Dispose();
             wave.SignalChanged -= Paint;

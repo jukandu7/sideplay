@@ -1,0 +1,86 @@
+using System;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using Microsoft.Win32;
+
+namespace Sideplay
+{
+    // Closing, cleaning up and the update button. Uses its own names, keys and folder, and no network.
+    internal static class InstallTests
+    {
+        private static void Require(bool ok, string what) { if (!ok) throw new Exception("Setup support: " + what); }
+
+        internal static async Task Run()
+        {
+            CheckClose();
+            CheckClean();
+            await CheckUpdates();
+            Console.WriteLine("Simulated closing for setup, uninstall clean-up and update button passed.");
+        }
+
+        private static void CheckClose()
+        {
+            string id = Guid.NewGuid().ToString("N"), show = @"Local\SideplayTest.Show." + id, exit = @"Local\SideplayTest.Exit." + id;
+            var brief = TimeSpan.FromMilliseconds(200);
+            Require(Installed.Close(show, exit, brief), "nothing runs");
+            var running = new EventWaitHandle(false, EventResetMode.AutoReset, show);
+            Require(!Installed.Close(show, exit, brief), "an old version can't be asked");
+            using (var asked = new EventWaitHandle(false, EventResetMode.AutoReset, exit))
+            {
+                var app = Task.Run(() => { bool heard = asked.WaitOne(5000); running.Dispose(); return heard; });
+                Require(Installed.Close(show, exit, TimeSpan.FromSeconds(8)) && app.Result, "the running copy leaves");
+            }
+        }
+
+        private static void CheckClean()
+        {
+            string key = @"Software\SideplayTest-" + Guid.NewGuid().ToString("N");
+            string run = key + @"\Run", settings = key + @"\Settings", logs = Path.Combine(Path.GetTempPath(), "SideplayTest-" + Guid.NewGuid().ToString("N"));
+            const string mine = @"C:\Sample Apps\Sideplay.exe", other = @"C:\Other\Sideplay.exe";
+            try
+            {
+                Directory.CreateDirectory(logs);
+                File.WriteAllText(Path.Combine(logs, "steps.log"), "sample");
+                Registry.CurrentUser.CreateSubKey(settings).Dispose();
+                var startup = new StartupSetting(run, mine, key + @"\Approved") { Enabled = true };
+                Require(Installed.Clean(startup, settings, logs) && !startup.Enabled && !Directory.Exists(logs), "everything removed");
+                using (var left = Registry.CurrentUser.OpenSubKey(settings)) Require(left == null, "settings removed");
+                var foreign = new StartupSetting(run, other, key + @"\Approved") { Enabled = true };
+                Require(Installed.Clean(startup, settings, logs) && foreign.Enabled, "another copy's startup entry stays, and a second run is fine");
+            }
+            finally
+            {
+                Registry.CurrentUser.DeleteSubKeyTree(key, false);
+                if (Directory.Exists(logs)) Directory.Delete(logs, true);
+            }
+        }
+
+        private static async Task CheckUpdates()
+        {
+            Updates With(string answer) => new Updates(new Version(1, 5, 0, 0), () => Task.FromResult(answer));
+            string Tag(string tag) => "{\"id\":1,\"tag_name\": \"" + tag + "\",\"name\":\"Sideplay\"}";
+            Require(await With(Tag("v1.5.1")).Newer() == new Version(1, 5, 1), "a newer release");
+            Require(await With(Tag("v1.10.0")).Newer() != null, "numbers, not text");
+            foreach (var none in new[] { Tag("v1.5.0"), Tag("v1.4.22"), Tag("latest"), Tag("v2"), "", null })
+                Require(await With(none).Newer() == null, "nothing newer");
+            Require(await new Updates(new Version(1, 5, 0, 0), () => throw new Exception("Simulated")).Newer() == null, "offline is quiet");
+            var window = Program.LoadWindow();
+            using (var panel = new PanelController(window, false))
+            {
+                var button = (Button)window.FindName("Update");
+                int opened = 0;
+                panel.OpenUpdate = () => opened++;
+                await panel.CheckUpdate(With(Tag("v1.5.0")));
+                Require(button.Visibility == Visibility.Collapsed, "hidden without an update");
+                await panel.CheckUpdate(With(Tag("v1.6.0")));
+                Require(button.Visibility == Visibility.Visible && (string)button.Content == "Get Sideplay 1.6.0", "shown with the number");
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Require(opened == 1, "opens the download");
+                panel.Exit();
+            }
+        }
+    }
+}
