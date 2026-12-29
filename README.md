@@ -105,7 +105,7 @@ When a new version is out, Sideplay shows a button. Click it to download the new
 
 To uninstall, open **Settings > Apps > Installed apps** in Windows. This also removes call setup and Sideplay’s settings.
 
-If you used a loose **Sideplay.exe** before, pin the installed Sideplay to your taskbar again and delete the old file.
+If you used a loose **Sideplay.exe** before, right-click its icon near the clock and choose **Exit Sideplay** before you run the setup. Afterwards, pin the installed Sideplay to your taskbar again and delete the old file.
 
 The app is unsigned. To verify the download, compare the SHA-256 hash of **Sideplay-Setup.exe** with the checksum on the [release page](https://github.com/jukandu7/sideplay/releases/latest).
 
