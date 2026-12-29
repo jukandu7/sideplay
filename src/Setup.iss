@@ -44,7 +44,7 @@ FinishedHeadingLabel=Sideplay is installed
 Name: "desktop"; Description: "Add a desktop shortcut"
 Name: "startmenu"; Description: "Add to the Start menu"
 Name: "startup"; Description: "Start with Windows"; Check: IsFirstInstall
-Name: "oldcopy"; Description: "Delete the old Sideplay.exe"; Check: HasOldCopy
+Name: "oldcopy"; Description: "{code:OldCopyText}"; Check: HasOldCopy
 
 [InstallDelete]
 Type: files; Name: "{autodesktop}\Sideplay.lnk"; Tasks: not desktop
@@ -67,7 +67,7 @@ const
   CallName = 'Local\Sideplay.Call.209C7FF8';
 
 var
-  FirstInstall, OldPin: Boolean;
+  FirstInstall, OldPin, OldLeft: Boolean;
   OldCopies: TStringList;
 
 // Notes a loose copy from before the setup existed. Only a Sideplay.exe that Windows starts or that is pinned counts.
@@ -80,7 +80,7 @@ end;
 
 procedure FindOldCopies();
 var
-  Entry, Pins: String;
+  Entry, Pins, Target: String;
   Found: TFindRec;
   Shell, Link: Variant;
 begin
@@ -93,14 +93,17 @@ begin
   Pins := ExpandConstant('{userappdata}\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\');
   if not FindFirst(Pins + '*.lnk', Found) then exit;
   try
-    // Without this Windows part, the pins are skipped.
-    Shell := CreateOleObject('WScript.Shell');
     repeat
-      Link := Shell.CreateShortcut(Pins + Found.Name);
-      if AddOldCopy(Link.TargetPath) then OldPin := True;
+      // A pin that can't be read is skipped.
+      try
+        Shell := CreateOleObject('WScript.Shell');
+        Link := Shell.CreateShortcut(Pins + Found.Name);
+        Target := Link.TargetPath;
+        if AddOldCopy(Target) then OldPin := True;
+      except
+        Log('A pin was not read. ' + GetExceptionMessage);
+      end;
     until not FindNext(Found);
-  except
-    Log('Pins not read: ' + GetExceptionMessage);
   finally
     FindClose(Found);
   end;
@@ -109,6 +112,15 @@ end;
 function HasOldCopy(): Boolean;
 begin
   Result := OldCopies.Count > 0;
+end;
+
+// Names the folder, so it is clear which file goes.
+function OldCopyText(Param: String): String;
+begin
+  if OldCopies.Count = 1 then
+    Result := 'Delete the old Sideplay.exe in ' + ExtractFileName(ExtractFileDir(OldCopies[0]))
+  else
+    Result := 'Delete ' + IntToStr(OldCopies.Count) + ' old copies of Sideplay.exe';
 end;
 
 function InitializeSetup(): Boolean;
@@ -180,9 +192,12 @@ begin
       FinishedHeadingLabel.SetBounds(ScaleX(24), ScaleY(20), ClientWidth - ScaleX(48), ScaleY(30));
       RunList.SetBounds(ScaleX(22), ScaleY(66), ClientWidth - ScaleX(46), ScaleY(40));
       NextButton.Left := CancelButton.Left;
-      if OldPin and WizardIsTaskSelected('oldcopy') then
+      if OldPin or OldLeft then
       begin
-        FinishedLabel.Caption := 'Your taskbar still shows the old Sideplay. Unpin it, then pin the new one.';
+        if OldLeft then
+          FinishedLabel.Caption := 'The old Sideplay.exe couldn''t be deleted. Delete it yourself.'
+        else
+          FinishedLabel.Caption := 'Your taskbar still has the old Sideplay. Unpin it, then pin the new one.';
         FinishedLabel.SetBounds(ScaleX(24), ScaleY(112), ClientWidth - ScaleX(48), ScaleY(40));
         FinishedLabel.Visible := True;
       end;
@@ -268,15 +283,17 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   Code, I: Integer;
   Startup: String;
+  Done: Boolean;
 begin
   if CurStep <> ssPostInstall then exit;
   Startup := 'keep';
   if FirstInstall then
     if WizardIsTaskSelected('startup') then Startup := 'on' else Startup := 'off';
-  Exec(ExpandConstant('{app}\Sideplay.exe'), '--installed ' + Startup, '', SW_HIDE, ewWaitUntilTerminated, Code);
-  if WizardIsTaskSelected('oldcopy') then
-    for I := 0 to OldCopies.Count - 1 do
-      if not DeleteFile(OldCopies[I]) then Log('An old copy could not be deleted.');
+  Done := Exec(ExpandConstant('{app}\Sideplay.exe'), '--installed ' + Startup, '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+  // The old copy only goes when the user saw the choice and the new one works.
+  if WizardSilent() or not WizardIsTaskSelected('oldcopy') then exit;
+  for I := 0 to OldCopies.Count - 1 do
+    if not Done or not FileExists(ExpandConstant('{app}\Sideplay.exe')) or not DeleteFile(OldCopies[I]) then OldLeft := True;
 end;
 
 // After the user confirmed and before any file is deleted: closes Sideplay and removes its call setup and settings.
